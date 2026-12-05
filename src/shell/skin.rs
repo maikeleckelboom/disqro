@@ -49,8 +49,6 @@ const TAB_CLOSE: f32 = 20.;
 const TAB_END: f32 = 6.;
 /// How far a tab's pointer fill stands in from the strip's edges.
 const TAB_FILL_INSET: f32 = 5.;
-/// Space reserved for adding a tab.
-const ADD_WIDTH: f32 = 26.;
 /// The space between a pane's identity and its controls.
 const IDENTITY_GAP: f32 = 4.;
 /// The least room beside a pane's identity for its controls. With less,
@@ -438,13 +436,15 @@ impl TabGroupRenderer for Tabs {
         // Decided by an earlier layout, as the strip's height depends on it.
         let below = self.state.strip_below(node);
         container_query(move |size, window, cx| {
+            let add = add_panel(&group, &state, window, cx);
             let gap = window.pixel_snap(px(tabs::SPACING));
             let labels = tabs::TabLabels::new(&tabs, gap);
             // Beside a corner cluster, a strip that would hide some of its
             // tabs moves below the cluster, onto a row of its own the full
             // width of the pane. The top row stays the window's caption.
             let beside = labels.fit(
-                (size.width - lead - trail - px(ADD_WIDTH) - action_room).max(px(0.)),
+                (size.width - lead - trail - px(crate::panels::header::ADD) - action_room)
+                    .max(px(0.)),
                 |width| window.pixel_snap(px(width)),
             );
             let wanted = lead + trail > px(0.) && beside.overflow;
@@ -456,7 +456,10 @@ impl TabGroupRenderer for Tabs {
                 (
                     px(0.),
                     px(0.),
-                    labels.fit((size.width - px(ADD_WIDTH) - action_room).max(px(0.)), snap),
+                    labels.fit(
+                        (size.width - px(crate::panels::header::ADD) - action_room).max(px(0.)),
+                        snap,
+                    ),
                 )
             } else {
                 (lead, trail, beside)
@@ -525,6 +528,7 @@ impl TabGroupRenderer for Tabs {
             });
             let strip = h_flex()
                 .id(("tab-strip", node.as_u64()))
+                .group(header_group(node))
                 .relative()
                 .w(size.width)
                 .h(header)
@@ -551,26 +555,25 @@ impl TabGroupRenderer for Tabs {
                         .overflow_hidden()
                         .children(visible.into_iter().map(|(_, tab)| tab)),
                 )
-                .child(add_tab(node, &state, cx))
+                .child(add())
                 .children(switcher)
-                .child(
+                .child({
+                    // Tabs move their panels. Free strip space is the
+                    // window's caption in the top row and inert elsewhere,
+                    // as it would be ambiguous which panel it moves.
+                    let context = HeaderContext {
+                        caption: caption && !below,
+                        drag: None,
+                        grip: false,
+                        add: None,
+                        available: None,
+                    };
                     active
                         .as_ref()
                         .filter(|_| actions > 0)
-                        .and_then(|pane| {
-                            panel_controls(
-                                pane,
-                                HeaderContext {
-                                    caption: caption && !below,
-                                    available: None,
-                                    drag: drag_space(&group, selected, &state, false, cx),
-                                },
-                                window,
-                                cx,
-                            )
-                        })
-                        .unwrap_or_else(|| div().flex_1().min_w_0().h_full().into_any_element()),
-                )
+                        .and_then(|pane| panel_controls(pane, context.clone(), window, cx))
+                        .unwrap_or_else(|| context.space().into_any_element())
+                })
                 .child(div().w(trail).h_full().flex_shrink_0())
                 .child(tabs::drop_targets(&group, bounds, widths.switcher, cx));
             if below {
@@ -684,48 +687,95 @@ impl TabGroupRenderer for Tabs {
     }
 }
 
-/// Add an available registry entry to this group, including in an overflow strip.
-fn add_tab(node: NodeId, state: &SkinState, cx: &App) -> AnyElement {
-    let workspace = state.workspace.clone();
-    div()
-        .occlude()
-        .flex_shrink_0()
-        .child(
-            Button::new(("add-panel-tab", node.as_u64()))
-                .ghost()
-                .size(px(ADD_WIDTH))
-                .icon(
-                    Icon::new(IconName::Plus)
-                        .size(px(14.))
-                        .text_color(materials(cx).text_muted),
-                )
-                .tab_stop(true)
-                .tooltip("Add panel")
-                .accessibility_label("Add panel")
-                .dropdown_menu(move |mut menu, _, cx| {
-                    for &ty in crate::panels::TYPES {
-                        if ty.instances == crate::panels::Instances::Single
-                            && workspace
-                                .upgrade()
-                                .is_some_and(|s| s.read(cx).is_open(ty, cx))
-                        {
-                            continue;
-                        }
-                        let shell = workspace.clone();
-                        menu = menu.item(PopupMenuItem::new(ty.title).on_click(move |_, w, cx| {
-                            let _ = shell.update(cx, |s, cx| {
-                                s.open_panel(ty, Some(super::Place::Pane(node, None)), w, cx)
-                            });
-                        }));
-                    }
-                    menu
-                }),
-        )
-        .into_any_element()
+/// The name of a group's header, whose hover reveals its contextual controls.
+fn header_group(node: NodeId) -> SharedString {
+    format!("group-header-{}", node.as_u64()).into()
 }
 
-/// Free header space belongs to the panel. In the top row its trailing
-/// portion stays native caption. Active controls are separate siblings.
+fn grip_group(node: NodeId) -> SharedString {
+    format!("drag-grip-{}", node.as_u64()).into()
+}
+
+/// Whether keyboard focus is in a group's header: on a tab or grip, on the
+/// Add Panel button, or among the shown panel's controls.
+fn header_focused(group: &TabGroupContext, add: &FocusHandle, window: &Window, cx: &App) -> bool {
+    add.is_focused(window)
+        || group.panels().iter().filter_map(panel_of).any(|p| {
+            let p = p.read(cx);
+            p.tab_focus.is_focused(window) || p.controls_focus.contains_focused(window, cx)
+        })
+}
+
+/// The group's Add Panel button. It rests hidden in its reserved place, so
+/// showing it never moves the tabs or controls, and appears while the
+/// pointer is over the group's header or keyboard focus is in it.
+fn add_panel(
+    group: &TabGroupContext,
+    state: &SkinState,
+    window: &mut Window,
+    cx: &mut App,
+) -> crate::panels::header::AddPanel {
+    let node = group.node();
+    let focus = window
+        .use_keyed_state(("add-panel-focus", node.as_u64()), cx, |_, cx| {
+            cx.focus_handle()
+        })
+        .read(cx)
+        .clone();
+    let shown = header_focused(group, &focus, window, cx);
+    let workspace = state.workspace.clone();
+    let color = materials(cx).text_muted;
+    Rc::new(move || {
+        let workspace = workspace.clone();
+        div()
+            .occlude()
+            .flex_shrink_0()
+            .when(!shown, |d| {
+                d.opacity(0.)
+                    .group_hover(header_group(node), |s| s.opacity(1.))
+            })
+            .child(
+                Button::new(("add-panel-tab", node.as_u64()))
+                    .ghost()
+                    .size(px(crate::panels::header::ADD))
+                    .icon(Icon::new(IconName::Plus).size(px(14.)).text_color(color))
+                    .track_focus(&focus)
+                    .tab_stop(true)
+                    .tooltip("Add Panel")
+                    .accessibility_label("Add Panel")
+                    .dropdown_menu(move |mut menu, _, cx| {
+                        for &ty in crate::panels::TYPES {
+                            if ty.instances == crate::panels::Instances::Single
+                                && workspace
+                                    .upgrade()
+                                    .is_some_and(|s| s.read(cx).is_open(ty, cx))
+                            {
+                                continue;
+                            }
+                            let shell = workspace.clone();
+                            menu = menu.item(PopupMenuItem::new(ty.title).on_click(
+                                move |_, w, cx| {
+                                    let _ = shell.update(cx, |s, cx| {
+                                        s.open_panel(
+                                            ty,
+                                            Some(super::Place::Pane(node, None)),
+                                            w,
+                                            cx,
+                                        )
+                                    });
+                                },
+                            ));
+                        }
+                        menu
+                    }),
+            )
+            .into_any_element()
+    })
+}
+
+/// What moves a panel in its header besides its tab. A panel that names
+/// itself gets a grip beside its location, shown while the header is
+/// hovered; free space away from the window's top edge moves it too.
 fn drag_space(
     group: &TabGroupContext,
     ix: usize,
@@ -733,6 +783,7 @@ fn drag_space(
     names_tab: bool,
     cx: &App,
 ) -> Option<crate::panels::header::DragSpace> {
+    use crate::panels::header::DragZone;
     let drag = group
         .is_draggable()
         .then(|| group.drag_panel(ix, cx))
@@ -742,29 +793,71 @@ fn drag_space(
     let label = tab_label(&group.panels()[ix], cx);
     let workspace = state.workspace.clone();
     let pane = panel_of(&group.panels()[ix]);
-    let focus_color = materials(cx).focus_line().opacity(0.18);
+    let m = *materials(cx);
     let tab_focus = pane
         .as_ref()
         .filter(|_| names_tab)
         .map(|p| p.read(cx).tab_focus.clone());
-    Some(Rc::new(move || {
+    Some(Rc::new(move |zone| {
         let (workspace, label) = (workspace.clone(), label.clone());
         let pane = pane.clone();
+        let grip = zone == DragZone::Grip;
         div()
-            .id(("drag-header-space", node.as_u64()))
+            .id(if grip {
+                ("drag-header-grip", node.as_u64())
+            } else {
+                ("drag-header-space", node.as_u64())
+            })
             .occlude()
             .flex_1()
             .min_w_0()
             .h_full()
             .cursor_grab()
-            .when_some(tab_focus.as_ref(), |d, focus| {
+            .when(grip, |d| {
+                let reveal = header_group(node);
+                d.relative()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    // The grip reads as a tab under the pointer.
+                    .child(
+                        div()
+                            .absolute()
+                            .top(px(TAB_FILL_INSET))
+                            .bottom(px(TAB_FILL_INSET))
+                            .left_0()
+                            .right_0()
+                            .rounded(px(crate::theme::size::radius()))
+                            .invisible()
+                            .bg(m.hover)
+                            .group_hover(grip_group(node), |d| d.visible()),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .opacity(0.)
+                            .group_hover(reveal, |s| s.opacity(1.))
+                            .child(
+                                Icon::new(IconName::GripVertical)
+                                    .size(px(crate::theme::size::ICON_SMALL))
+                                    .text_color(m.text_faint),
+                            ),
+                    )
+                    .group(grip_group(node))
+                    .tooltip({
+                        let label = label.clone();
+                        move |w, cx| Tooltip::new(format!("Move {label}")).build(w, cx)
+                    })
+            })
+            .when_some(tab_focus.as_ref().filter(|_| grip), |d, focus| {
                 d.role(Role::Tab)
                     .aria_label(label.clone())
                     .aria_selected(true)
                     .track_focus(focus)
                     .tab_index(0)
                     .tab_stop(true)
-                    .focus_visible(|d| d.bg(focus_color))
+                    .rounded(px(crate::theme::size::radius()))
+                    .focus_visible(|d| d.bg(m.focus_line().opacity(0.18)))
                     .on_key_down(|e, w, cx| {
                         if matches!(e.keystroke.key.as_str(), "space" | "enter") {
                             w.prevent_default();
@@ -820,31 +913,41 @@ fn pane_header(
     };
     let (group, state) = (group.clone(), state.clone());
     container_query(move |size, window, cx| {
-        let free = (size.width - lead - trail - px(ADD_WIDTH)).max(px(0.));
+        let add = add_panel(&group, &state, window, cx);
+        let free = (size.width - lead - trail).max(px(0.));
+        // A named pane places Add Panel after its name; a panel that names
+        // itself places it after its location, inside its controls.
+        let beside_name = if style == TabStyle::Controls {
+            px(0.)
+        } else {
+            px(crate::panels::header::ADD)
+        };
         let width = match style {
             TabStyle::Controls => natural,
-            _ => natural.min(free),
+            _ => natural.min((free - beside_name).max(px(0.))),
         };
         let compact = (width < natural).then_some(width);
-        let room = f32::from(free - width) - IDENTITY_GAP;
-        let controls = pane.as_ref().and_then(|pane| {
-            let context = HeaderContext {
-                caption,
-                drag: drag_space(&group, ix, &state, style == TabStyle::Controls, cx),
-                available: Some(room.max(0.)),
-            };
-            panel_controls(pane, context, window, cx)
-        });
+        let room = f32::from(free - width - beside_name) - IDENTITY_GAP;
+        let names_itself = style == TabStyle::Controls;
+        let context = HeaderContext {
+            caption,
+            drag: drag_space(&group, ix, &state, names_itself, cx),
+            grip: names_itself,
+            add: names_itself.then(|| add.clone()),
+            available: Some(room.max(0.)),
+        };
+        let needed = if names_itself {
+            crate::panels::browser::TYPE.content_floor().width + context.leading_room()
+        } else {
+            CONTROLS_ROOM
+        };
+        let controls = pane
+            .as_ref()
+            .and_then(|pane| panel_controls(pane, context, window, cx));
         // Controls without room beside the name take a row of their own
         // below it. The content was laid out with the last decision, so a
         // change shows from the next frame.
-        let wanted = controls.is_some()
-            && room
-                < if style == TabStyle::Controls {
-                    crate::panels::browser::TYPE.content_floor().width
-                } else {
-                    CONTROLS_ROOM
-                };
+        let wanted = controls.is_some() && room < needed;
         let own_row = state.controls_own_row(node);
         if wanted != own_row && state.set_controls_own_row(node, wanted) {
             state.relayout(&group, window, cx);
@@ -860,6 +963,7 @@ fn pane_header(
         let measured = bounds.clone();
         h_flex()
             .id(("pane-header", node.as_u64()))
+            .group(header_group(node))
             .relative()
             .w(size.width)
             .h(header)
@@ -880,12 +984,14 @@ fn pane_header(
                         strip.child(tab(&group, ix, &state, width, compact, style, surface, cx))
                     }),
             )
-            .child(add_tab(node, &state, cx))
+            .when(style != TabStyle::Controls, |d| d.child(add()))
             .child(controls.unwrap_or_else(|| {
                 HeaderContext {
                     caption,
+                    drag: drag_space(&group, ix, &state, false, cx),
+                    grip: false,
+                    add: None,
                     available: None,
-                    drag: drag_space(&group, ix, &state, style == TabStyle::Controls, cx),
                 }
                 .space()
                 .into_any_element()
@@ -945,11 +1051,7 @@ fn controls_row(
     cx: &mut App,
 ) -> Option<AnyElement> {
     let m = *materials(cx);
-    let context = HeaderContext {
-        caption: false,
-        drag: None,
-        available: width,
-    };
+    let context = HeaderContext::plain(width);
     let inset = if pane.read(cx).content.names_itself() {
         0.
     } else {

@@ -1441,7 +1441,9 @@ impl Render for AnalysisPanel {
                         },
                     )))
             }
-            _ => v_flex().child("Reading…"),
+            _ => v_flex().child(
+                crate::activity::Activity::running("preparation-loading", "Reading").large(),
+            ),
         };
         v_flex()
             .id("analysis-panel")

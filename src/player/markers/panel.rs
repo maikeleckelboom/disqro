@@ -970,15 +970,16 @@ impl Render for CuePoints {
         else {
             self.crossing = None;
             let message = if p.markers.store.is_none() {
-                "Cue point storage unavailable.".into()
+                Some("Cue point storage unavailable.".into())
             } else {
-                p.markers
-                    .error
-                    .clone()
-                    .or_else(|| p.unavailable.clone())
-                    .unwrap_or_else(|| "Loading cue points…".into())
+                p.markers.error.clone().or_else(|| p.unavailable.clone())
             };
-            return root.child(note(message));
+            return match message {
+                Some(message) => root.child(note(message)),
+                None => root.child(div().p(px(size::INSET)).child(
+                    crate::activity::Activity::running("cues-loading", "Loading cue points"),
+                )),
+            };
         };
         let list = entries(
             &snapshot,

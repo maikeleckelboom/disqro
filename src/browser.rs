@@ -1440,7 +1440,11 @@ impl Browser {
                 Location::Playlist(_) => {
                     "Drag tracks here or use Add\u{a0}to\u{a0}Playlist.".into()
                 }
-                Location::Library(_) if self.catalog.read(cx).collections.is_empty() => {
+                // Only a loaded library is known to be empty.
+                Location::Library(_)
+                    if self.catalog.read(cx).loaded
+                        && self.catalog.read(cx).collections.is_empty() =>
+                {
                     "Add a music folder to the library to browse it here.".into()
                 }
                 _ => "No tracks found yet".into(),
@@ -1947,6 +1951,20 @@ impl Browser {
         true
     }
     /// A short name for the current view.
+    /// Whether the collection this browser lists is still being indexed,
+    /// so an empty list is not yet known to be empty.
+    pub(crate) fn indexing(&self, cx: &App) -> bool {
+        let catalog = self.catalog.read(cx);
+        match &self.location {
+            Location::Library(Some(r)) => catalog.is_scanning(*r),
+            Location::Library(None) => catalog
+                .collections
+                .iter()
+                .any(|c| catalog.is_scanning(c.root.id)),
+            _ => false,
+        }
+    }
+
     pub fn title(&self, cx: &App) -> String {
         self.route_label(&self.route(), cx)
     }

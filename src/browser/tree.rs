@@ -287,6 +287,8 @@ enum TreeRow {
         parent: Option<TreeId>,
         depth: usize,
         text: String,
+        /// The folder is still being read; the text names that work.
+        loading: bool,
     },
     /// Consecutive items of a released page, held as one entry however many
     /// rows they span. The page loads again as the viewport approaches, so
@@ -1219,6 +1221,7 @@ impl<'a> Projection<'a> {
                     parent,
                     depth,
                     text: "Loading…".into(),
+                    loading: true,
                 });
             }
             return;
@@ -1244,6 +1247,7 @@ impl<'a> Projection<'a> {
                 parent,
                 depth,
                 text,
+                loading: false,
             });
         }
     }

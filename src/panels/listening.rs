@@ -115,7 +115,8 @@ impl History {
                 HistoryTable {
                     rows: Vec::new(),
                     player: services.player.clone(),
-                    message: "Loading history…".into(),
+                    message: "Loading history".into(),
+                    loading: true,
                 },
                 w,
                 cx,
@@ -299,6 +300,7 @@ impl History {
                                 selected.and_then(|id| rows.iter().position(|r| r.id == id));
                             let d = t.delegate_mut();
                             d.rows = rows;
+                            d.loading = false;
                             d.message = if !filtered {
                                 "No listening history yet."
                             } else {
@@ -549,6 +551,8 @@ struct HistoryTable {
     rows: Vec<HistoryRow>,
     player: Entity<Player>,
     message: SharedString,
+    /// The first page has not arrived yet.
+    loading: bool,
 }
 impl HistoryTable {
     fn label(&self, row: usize, col: usize) -> String {
@@ -597,13 +601,22 @@ impl TableDelegate for HistoryTable {
             .size_full()
             .justify_center()
             .text_color(materials(cx).text_muted)
-            .child(
-                div()
-                    .id("history-empty")
-                    .role(Role::Label)
-                    .aria_label(self.message.clone())
-                    .child(self.message.clone()),
-            )
+            .map(|d| {
+                if self.loading {
+                    d.child(
+                        crate::activity::Activity::running("history-loading", self.message.clone())
+                            .large(),
+                    )
+                } else {
+                    d.child(
+                        div()
+                            .id("history-empty")
+                            .role(Role::Label)
+                            .aria_label(self.message.clone())
+                            .child(self.message.clone()),
+                    )
+                }
+            })
     }
     fn cell_label(&self, row: usize, col: usize, _: &App) -> Option<SharedString> {
         Some(self.label(row, col).into())
@@ -909,8 +922,10 @@ impl Render for Stats {
             div()
                 .px_3()
                 .py_2()
-                .text_color(m.text_muted)
-                .child("Loading statistics…")
+                .child(
+                    crate::activity::Activity::running("statistics-loading", "Loading statistics")
+                        .large(),
+                )
                 .into_any_element()
         };
         v_flex()

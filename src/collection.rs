@@ -362,8 +362,13 @@ impl Discs {
     pub(crate) fn lists_identities(&self) -> bool {
         self.directory_label.is_some_and(|label| label != ARTIST)
     }
-    /// What a playlist or collection holds, or why it cannot be browsed.
-    fn link_detail(&self, link: ShelfLink, cx: &App) -> Option<(String, bool)> {
+    /// What a playlist or collection holds, or why it cannot be browsed,
+    /// and the indexer's work on a collection.
+    fn link_detail(
+        &self,
+        link: ShelfLink,
+        cx: &App,
+    ) -> Option<(String, bool, Option<crate::catalog::ScanStatus>)> {
         let browser = self.browser.as_ref()?.upgrade()?;
         let catalog = browser.read(cx).catalog.read(cx);
         Some(match link {
@@ -374,16 +379,21 @@ impl Discs {
                 } else {
                     Disc::extent(1, p.entries, p.duration.unwrap_or(0.), p.duration.is_some())
                 };
-                (text, true)
+                (text, true, None)
             }
             ShelfLink::Collection(id) => {
                 let c = catalog.collection(id)?;
                 if !c.online {
-                    ("Not available".into(), false)
-                } else if let Some(status) = c.status.clone().filter(|_| catalog.is_scanning(id)) {
-                    (status, true)
+                    ("Not available".into(), false, None)
                 } else {
-                    (Disc::extent(1, c.root.tracks, c.root.duration, true), true)
+                    // While indexing, the extent grows beside the indicator.
+                    let status = c.status.filter(|_| catalog.is_scanning(id));
+                    let extent = if c.root.tracks == 0 && status.is_some() {
+                        String::new()
+                    } else {
+                        Disc::extent(1, c.root.tracks, c.root.duration, true)
+                    };
+                    (extent, true, status)
                 }
             }
         })
@@ -1284,9 +1294,9 @@ impl TableDelegate for Discs {
             ),
             Shelf::Link(link, title) => {
                 let (link, title) = (*link, title.clone());
-                let (detail, online) = self
+                let (detail, online, status) = self
                     .link_detail(link, cx)
-                    .unwrap_or_else(|| (String::new(), true));
+                    .unwrap_or_else(|| (String::new(), true, None));
                 let identity = if online {
                     crate::artwork::identity::tile(link.subject(), SHELF_COVER, window, cx)
                 } else {
@@ -1309,13 +1319,21 @@ impl TableDelegate for Discs {
                                     .child(title),
                             )
                             .child(
-                                div()
+                                gpui_kit::component::h_flex()
                                     .min_w_0()
-                                    .truncate()
-                                    .text_size(px(crate::theme::size::text_small()))
-                                    .text_color(m.text_muted)
-                                    .font_features(crate::theme::number_features())
-                                    .child(detail),
+                                    .gap(px(6.))
+                                    .when_some(status, |d, status| {
+                                        d.child(status.activity(("shelf-activity", r)))
+                                    })
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .truncate()
+                                            .text_size(px(crate::theme::size::text_small()))
+                                            .text_color(m.text_muted)
+                                            .font_features(crate::theme::number_features())
+                                            .child(detail),
+                                    ),
                             ),
                     );
             }

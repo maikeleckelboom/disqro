@@ -14,36 +14,93 @@ use gpui_kit::{
     *,
 };
 
+/// Which part of a header's free space a drag target fills.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DragZone {
+    /// The grip beside a panel that names itself through its controls. It
+    /// stands in for the panel's tab, for the pointer and the keyboard.
+    Grip,
+    /// Free space away from the window's top edge, which also moves the panel.
+    Fill,
+}
+
 /// Builds the dock-owned drag target in a panel header.
-pub type DragSpace = std::rc::Rc<dyn Fn() -> AnyElement>;
+pub type DragSpace = std::rc::Rc<dyn Fn(DragZone) -> AnyElement>;
+/// Builds the group's contextual Add Panel button.
+pub type AddPanel = std::rc::Rc<dyn Fn() -> AnyElement>;
+
+/// The width of the grip that moves a panel without a tab.
+pub const GRIP: f32 = 24.;
 
 #[derive(Clone)]
 pub struct HeaderContext {
     /// The header is in the window's top row, where free space is caption.
     pub caption: bool,
     pub drag: Option<DragSpace>,
+    /// The panel names itself, so a grip beside its controls moves it.
+    pub grip: bool,
+    /// The group's Add Panel button, when the header itself places it.
+    pub add: Option<AddPanel>,
     /// The width the controls may take, when the layout knows it. Controls
     /// that do not fit leave the least needed out, as their menu holds them.
     pub available: Option<f32>,
 }
 
 impl HeaderContext {
-    /// Drag the panel in the leading part of this space. On the top edge
-    /// the trailing part belongs to the Windows caption.
+    /// A header that only holds controls, below a strip or inside a panel.
+    pub fn plain(available: Option<f32>) -> Self {
+        Self {
+            caption: false,
+            drag: None,
+            grip: false,
+            add: None,
+            available,
+        }
+    }
+
+    /// The fixed width [`space`](Self::space) reserves before its free part.
+    pub fn leading_room(&self) -> f32 {
+        let grip = if self.grip && self.drag.is_some() {
+            GRIP
+        } else {
+            0.
+        };
+        grip + if self.add.is_some() { ADD } else { 0. }
+    }
+
+    /// The header's free space. A tab or a grip moves the panel. In the
+    /// window's top row the rest is the window's caption, so it moves and
+    /// maximizes the window; elsewhere the rest moves the panel too.
     pub fn space(&self) -> Div {
+        let grip = self.drag.as_ref().filter(|_| self.grip);
         h_flex()
             .flex_1()
             .min_w_0()
             .h_full()
-            .when_some(self.drag.as_ref(), |space, drag| space.child(drag()))
-            .when(self.caption, |space| {
+            .when_some(grip, |space, drag| {
                 space.child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
+                    h_flex()
+                        .w(px(GRIP))
+                        .flex_shrink_0()
                         .h_full()
-                        .window_control_area(WindowControlArea::Drag),
+                        .child(drag(DragZone::Grip)),
                 )
+            })
+            .when_some(self.add.as_ref(), |space, add| space.child(add()))
+            .map(|space| {
+                if self.caption {
+                    space.child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .window_control_area(WindowControlArea::Drag),
+                    )
+                } else if let Some(drag) = &self.drag {
+                    space.child(drag(DragZone::Fill))
+                } else {
+                    space.child(div().flex_1().min_w_0().h_full())
+                }
             })
     }
 
@@ -58,6 +115,9 @@ impl HeaderContext {
             })
     }
 }
+
+/// The width of a group's Add Panel button.
+pub const ADD: f32 = 26.;
 
 /// A row of panel controls below a tab strip, and the frame of headers
 /// inside a panel. Callers add a [`summary`], [`detail`] and trailing

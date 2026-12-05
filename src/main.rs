@@ -1,5 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 extern crate gpui_kit as gpui;
+mod activity;
 mod analysis;
 mod analysis_cli;
 mod artwork;

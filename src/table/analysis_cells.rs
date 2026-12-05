@@ -2,6 +2,9 @@
 //! the occurrence that opened it, even when a playlist repeats a Track.
 use super::*;
 use crate::musical_analysis::previews::Preview;
+
+/// The analysis state is still being read.
+const READING: &str = "Reading…";
 use crate::{
     analysis_observation::{Observer, Query, RequestAction, Snapshot, State},
     musical_analysis::presentation::{self, Preparation, TrackState, product},
@@ -224,7 +227,7 @@ impl MusicTable {
                 return Err("Status unavailable");
             }
             if !self.folder_lookup_done(row) {
-                return Err("Reading…");
+                return Err(READING);
             }
             let track = self.rows.track(row).ok_or("Status unavailable")?;
             if let Some(activity) = self.file_activity(track, cx) {
@@ -242,12 +245,12 @@ impl MusicTable {
                 Some(Preview::Unanalyzed) => Err("No waveform preview"),
                 Some(_) => Err(self.thumbnails.label(track, None, true, cx)),
                 None if self.unreadable.contains(&track.source) => Err("Status unavailable"),
-                None => Err("Reading…"),
+                None => Err(READING),
             };
         }
         self.analysis_summary(row, cx)
             .map(TrackState::of)
-            .ok_or("Reading…")
+            .ok_or(READING)
     }
 
     pub(super) fn analysis_label(&self, row: usize, cx: &App) -> String {
@@ -281,7 +284,8 @@ impl MusicTable {
                 )
                 .into_any_element();
             }
-            return state_mark(state, &label, &m).into_any_element();
+            return state_mark(state, &label, &m, ("analysis-state", self.cell_id(row)))
+                .into_any_element();
         };
         let Some(anchor) = self.rows.key(row) else {
             return muted.into_any_element();
@@ -372,7 +376,7 @@ impl MusicTable {
                     .on_a11y_action(AccessibleAction::Click, move |_, w, cx| {
                         a11y(!expanded, w, cx)
                     })
-                    .child(state_mark(state, &label, &m))
+                    .child(state_mark(state, &label, &m, ("analysis-state", id)))
                     .into_any_element()
             })
             .content(move |_, _, _| div().children(inspector.clone()).into_any_element())
@@ -382,7 +386,12 @@ impl MusicTable {
 
 /// The resting cell stays quiet: a dash for nothing yet, a check for a
 /// fully analyzed track, words only while something is happening or wrong.
-fn state_mark(state: Result<TrackState, &'static str>, label: &str, m: &Materials) -> Div {
+fn state_mark(
+    state: Result<TrackState, &'static str>,
+    label: &str,
+    m: &Materials,
+    id: impl Into<ElementId>,
+) -> Div {
     let line = || h_flex().min_w_0().gap(px(5.)).items_center();
     let words = |text: &str, color: Hsla| {
         line().child(div().truncate().text_color(color).child(text.to_owned()))
@@ -393,6 +402,12 @@ fn state_mark(state: Result<TrackState, &'static str>, label: &str, m: &Material
             .text_color(color)
     };
     match state {
+        Err(text @ (READING | "Preparing waveform preview" | "Preparing playback waveform")) => {
+            line().child(crate::activity::Activity::running(
+                id,
+                text.trim_end_matches('…'),
+            ))
+        }
         Err(text) => words(text, m.text_faint),
         Ok(TrackState::NotAnalyzed) => words("–", m.text_faint),
         Ok(TrackState::Analyzed) => line().child(icon(IconName::Check, m.text_faint)),
@@ -549,7 +564,13 @@ impl Render for Inspector {
                             .font_weight(FontWeight::MEDIUM)
                             .child(self.title.clone()),
                     )
-                    .child(state.map_or_else(|| "Reading…".into(), TrackState::label)),
+                    .child(match state {
+                        Some(state) => div().child(state.label()),
+                        None => div().child(crate::activity::Activity::running(
+                            "inspector-reading",
+                            "Reading",
+                        )),
+                    }),
             );
         let observed = match self.products.read(cx).state() {
             State::Ready(s) => match &s.data {
@@ -573,7 +594,7 @@ impl Render for Inspector {
             let (status, detail) = if observed.is_some() && summary.is_some() {
                 product_state(lead, retained, paused)
             } else {
-                ("Reading…".into(), None)
+                (READING.into(), None)
             };
             // Marks match the Analysis column, so a quiet track reads quietly;
             // the accessible label keeps the words.
@@ -585,6 +606,11 @@ impl Render for Inspector {
                 )
             } else if status == "Not analyzed" {
                 div().text_color(m.text_faint).child("–")
+            } else if status == READING {
+                div().child(crate::activity::Activity::running(
+                    ("product-reading", output as usize),
+                    "Reading",
+                ))
             } else {
                 div().text_color(m.text_muted).child(status.clone())
             };

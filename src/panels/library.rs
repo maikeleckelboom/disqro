@@ -95,6 +95,12 @@ impl Render for SidebarDrag {
         super::nav::chip(self.1.clone(), cx)
     }
 }
+/// A sidebar order a drop or a move produces.
+enum Reorder {
+    Groups(bool),
+    Collections(Vec<i64>),
+    Playlists(Vec<i64>),
+}
 fn order_by<T>(rows: &mut [T], order: &[i64], id: impl Fn(&T) -> i64) {
     if order.is_empty() {
         return;
@@ -107,15 +113,26 @@ fn order_by<T>(rows: &mut [T], order: &[i64], id: impl Fn(&T) -> i64) {
         .collect();
     rows.sort_by_key(|r| ranks.get(&id(r)).copied().unwrap_or(usize::MAX));
 }
-fn move_to(order: &[i64], ids: impl Iterator<Item = i64>, from: i64, to: i64) -> Vec<i64> {
+/// Moves `from` to the `to` side of `to`, where `after` says which side,
+/// and returns the whole order. The insertion line shows the same edge.
+fn move_to(
+    order: &[i64],
+    ids: impl Iterator<Item = i64>,
+    from: i64,
+    (to, after): (i64, bool),
+) -> Vec<i64> {
     let mut ids: Vec<_> = ids.collect();
     order_by(&mut ids, order, |id| *id);
-    if let (Some(a), Some(b)) = (
-        ids.iter().position(|&id| id == from),
-        ids.iter().position(|&id| id == to),
-    ) {
+    if from == to {
+        return ids;
+    }
+    if let Some(a) = ids.iter().position(|&id| id == from) {
         let id = ids.remove(a);
-        ids.insert(b, id);
+        if let Some(b) = ids.iter().position(|&id| id == to) {
+            ids.insert(b + usize::from(after), id);
+        } else {
+            ids.insert(a, id);
+        }
     }
     ids
 }
@@ -137,6 +154,9 @@ pub struct LibraryPanel {
     player: Entity<Player>,
     state: LibraryState,
     renaming: Option<(Subject, Entity<InputState>)>,
+    /// Where a dragged sidebar item would land: beside this item, and
+    /// whether after it. Only a drop that changes the order has one.
+    insertion: Option<(Item, bool)>,
     scroll: ScrollHandle,
     focus: FocusHandle,
     /// Follows the active browser, whose view the rows mark.
@@ -174,6 +194,7 @@ impl LibraryPanel {
             player: services.player.clone(),
             state,
             renaming: None,
+            insertion: None,
             scroll,
             focus: cx.focus_handle(),
             browser: None,
@@ -269,6 +290,135 @@ impl LibraryPanel {
         self.renaming = Some((id, input));
         cx.notify();
     }
+    /// The order `from` would take if dropped beside `to`, or `None` when
+    /// the drop would leave the order as it is.
+    fn reordered(&self, from: Item, (to, after): (Item, bool), cx: &App) -> Option<Reorder> {
+        let catalog = self.catalog.read(cx);
+        let reorder = match (from, to) {
+            // Two groups: the dragged one leads when dropped before the other.
+            (Item::Group(from), Item::Group(_)) => {
+                Reorder::Groups((from == Section::Playlists) != after)
+            }
+            (Item::Collection(from), Item::Collection(to)) => Reorder::Collections(move_to(
+                &self.state.collections,
+                catalog.collections.iter().map(|c| c.root.id),
+                from,
+                (to, after),
+            )),
+            (Item::Playlist(from), Item::Playlist(to)) => Reorder::Playlists(move_to(
+                &self.state.playlists,
+                catalog.playlists.iter().map(|p| p.id),
+                from,
+                (to, after),
+            )),
+            _ => return None,
+        };
+        let unchanged = match &reorder {
+            Reorder::Groups(first) => *first == self.state.playlists_first,
+            Reorder::Collections(ids) => {
+                let mut current: Vec<_> = catalog.collections.iter().map(|c| c.root.id).collect();
+                order_by(&mut current, &self.state.collections, |id| *id);
+                current == *ids
+            }
+            Reorder::Playlists(ids) => {
+                let mut current: Vec<_> = catalog.playlists.iter().map(|p| p.id).collect();
+                order_by(&mut current, &self.state.playlists, |id| *id);
+                current == *ids
+            }
+        };
+        (!unchanged).then_some(reorder)
+    }
+
+    fn apply(&mut self, reorder: Reorder, cx: &mut Context<Self>) {
+        match reorder {
+            Reorder::Groups(first) => self.state.playlists_first = first,
+            Reorder::Collections(ids) => self.state.collections = ids,
+            Reorder::Playlists(ids) => self.state.playlists = ids,
+        }
+        cx.emit(LibraryChanged);
+        cx.notify();
+    }
+
+    /// Moves an item one place up or down among its siblings, for the
+    /// keyboard and the context menu.
+    fn nudge(&mut self, item: Item, down: bool, cx: &mut Context<Self>) {
+        let catalog = self.catalog.read(cx);
+        let siblings: Vec<Item> = match item {
+            Item::Group(_) => return,
+            Item::Collection(_) => {
+                let mut ids: Vec<_> = catalog.collections.iter().map(|c| c.root.id).collect();
+                order_by(&mut ids, &self.state.collections, |id| *id);
+                ids.into_iter().map(Item::Collection).collect()
+            }
+            Item::Playlist(_) => {
+                let mut ids: Vec<_> = catalog.playlists.iter().map(|p| p.id).collect();
+                order_by(&mut ids, &self.state.playlists, |id| *id);
+                ids.into_iter().map(Item::Playlist).collect()
+            }
+        };
+        let Some(at) = siblings.iter().position(|i| *i == item) else {
+            return;
+        };
+        let neighbor = if down {
+            siblings.get(at + 1)
+        } else {
+            at.checked_sub(1).and_then(|i| siblings.get(i))
+        };
+        if let Some(reorder) = neighbor.and_then(|n| self.reordered(item, (*n, down), cx)) {
+            self.apply(reorder, cx);
+        }
+    }
+
+    /// Whether `item` can move one place up and one place down.
+    fn movable(&self, item: Item, cx: &App) -> (bool, bool) {
+        let catalog = self.catalog.read(cx);
+        let mut ids: Vec<i64> = match item {
+            Item::Collection(_) => catalog.collections.iter().map(|c| c.root.id).collect(),
+            Item::Playlist(_) => catalog.playlists.iter().map(|p| p.id).collect(),
+            Item::Group(_) => return (false, false),
+        };
+        let (Item::Collection(id) | Item::Playlist(id)) = item else {
+            return (false, false);
+        };
+        match item {
+            Item::Collection(_) => order_by(&mut ids, &self.state.collections, |id| *id),
+            _ => order_by(&mut ids, &self.state.playlists, |id| *id),
+        }
+        let at = ids.iter().position(|i| *i == id);
+        (
+            at.is_some_and(|at| at > 0),
+            at.is_some_and(|at| at + 1 < ids.len()),
+        )
+    }
+
+    /// Move Up and Move Down, the keyboard's way to reorder `item`.
+    fn order_items(
+        menu: PopupMenu,
+        panel: WeakEntity<Self>,
+        item: Item,
+        (up, down): (bool, bool),
+    ) -> PopupMenu {
+        let lower = panel.clone();
+        menu.item(
+            PopupMenuItem::new("Move Up")
+                .disabled(!up)
+                .on_click(move |_, _, cx| {
+                    let _ = panel.update(cx, |p, cx| p.nudge(item, false, cx));
+                }),
+        )
+        .item(
+            PopupMenuItem::new("Move Down")
+                .disabled(!down)
+                .on_click(move |_, _, cx| {
+                    let _ = lower.update(cx, |p, cx| p.nudge(item, true, cx));
+                }),
+        )
+    }
+
+    /// Makes a row draggable among its siblings. While a sibling is dragged
+    /// over it, the half under the pointer decides whether the item lands
+    /// before or after it, and a line on that edge shows where. The line
+    /// overlays the boundary, so nothing moves while dragging.
     fn reorderable(
         &self,
         row: Stateful<Div>,
@@ -277,50 +427,65 @@ impl LibraryPanel {
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         let panel = cx.weak_entity();
+        let tracker = cx.weak_entity();
         let accent = materials(cx).accent;
-        row.on_drag(SidebarDrag(item, label.into()), |drag, _, _, cx| {
-            cx.new(|_| drag.clone())
-        })
-        .drag_over::<SidebarDrag>(move |s, drag, _, _| {
-            if item.accepts(drag.0) {
-                s.border_b_1().border_color(accent)
-            } else {
-                s
-            }
-        })
-        .on_drop(move |drag: &SidebarDrag, _, cx| {
-            if !item.accepts(drag.0) {
-                return;
-            }
-            cx.stop_propagation();
-            let _ = panel.update(cx, |p, cx| {
-                let catalog = p.catalog.read(cx);
-                match (drag.0, item) {
-                    (Item::Group(_), Item::Group(_)) => {
-                        p.state.playlists_first = !p.state.playlists_first
-                    }
-                    (Item::Collection(from), Item::Collection(to)) => {
-                        p.state.collections = move_to(
-                            &p.state.collections,
-                            catalog.collections.iter().map(|c| c.root.id),
-                            from,
-                            to,
-                        );
-                    }
-                    (Item::Playlist(from), Item::Playlist(to)) => {
-                        p.state.playlists = move_to(
-                            &p.state.playlists,
-                            catalog.playlists.iter().map(|p| p.id),
-                            from,
-                            to,
-                        );
-                    }
-                    _ => return,
-                }
-                cx.emit(LibraryChanged);
-                cx.notify();
+        let line = self
+            .insertion
+            .filter(|(target, _)| *target == item && cx.has_active_drag())
+            .map(|(_, after)| {
+                div()
+                    .absolute()
+                    .left(px(2.))
+                    .right(px(2.))
+                    .h(px(2.))
+                    .rounded(px(1.))
+                    .bg(accent)
+                    .map(|d| {
+                        if after {
+                            d.bottom(px(-1.))
+                        } else {
+                            d.top(px(-1.))
+                        }
+                    })
             });
-        })
+        row.relative()
+            .children(line)
+            .on_drag(SidebarDrag(item, label.into()), |drag, _, _, cx| {
+                cx.new(|_| drag.clone())
+            })
+            .on_drag_move::<SidebarDrag>(move |event, _, cx| {
+                let bounds = event.bounds;
+                let position = event.event.position;
+                let from = event.drag(cx).0;
+                let over = bounds.contains(&position) && item.accepts(from);
+                let after = position.y > bounds.center().y;
+                let _ = tracker.update(cx, |p, cx| {
+                    let next = if over {
+                        p.reordered(from, (item, after), cx).map(|_| (item, after))
+                    } else if p.insertion.is_some_and(|(target, _)| target == item) {
+                        None
+                    } else {
+                        return;
+                    };
+                    if p.insertion != next {
+                        p.insertion = next;
+                        cx.notify();
+                    }
+                });
+            })
+            .on_drop(move |drag: &SidebarDrag, _, cx| {
+                if !item.accepts(drag.0) {
+                    return;
+                }
+                cx.stop_propagation();
+                let _ = panel.update(cx, |p, cx| {
+                    let target = p.insertion.take().filter(|(target, _)| *target == item);
+                    if let Some(reorder) = target.and_then(|t| p.reordered(drag.0, t, cx)) {
+                        p.apply(reorder, cx);
+                    }
+                    cx.notify();
+                });
+            })
     }
 
     fn name_editor(
@@ -543,7 +708,7 @@ impl LibraryPanel {
                 continue;
             }
             let path = c.root.path.clone();
-            let status = c.status.clone();
+            let status = c.status;
             let tip = (!c.online).then(|| format!("{} is not available", path.display()));
             let this = cx.weak_entity();
             let router = self.router.clone();
@@ -574,22 +739,13 @@ impl LibraryPanel {
             )
             .when(!c.online, |d| d.opacity(0.45))
             .when_some(status.filter(|_| scanning), |d, status| {
-                d.child(
-                    div()
-                        .flex_shrink_0()
-                        .text_size(px(crate::theme::size::label()))
-                        .text_color(m.text_faint)
-                        .child(if status.starts_with("Reading") {
-                            "Reading"
-                        } else {
-                            "Scanning"
-                        }),
-                )
+                d.child(status.activity(("collection-activity", id as usize)))
             })
             .when_some(tip, |d, tip| {
                 d.tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
             });
             let row = self.reorderable(row, Item::Collection(id), name.clone(), cx);
+            let movable = self.movable(Item::Collection(id), cx);
             let row =
                 Self::opens(row, &self.router, view.clone()).context_menu(move |menu, _, _| {
                     let (b, c, rename) = (this.clone(), this.clone(), this.clone());
@@ -609,7 +765,9 @@ impl LibraryPanel {
                         .item(PopupMenuItem::new("Rename").on_click(move |_, w, cx| {
                             let _ =
                                 rename.update(cx, |s, cx| s.rename(Subject::Collection(id), w, cx));
-                        }))
+                        }));
+                    let menu = Self::order_items(menu, b.clone(), Item::Collection(id), movable)
+                        .separator()
                         .item(PopupMenuItem::new("Appearance…").on_click(move |_, w, cx| {
                             Editor::open(Subject::Collection(id), name.clone().into(), w, cx)
                         }))
@@ -746,6 +904,7 @@ impl LibraryPanel {
             let this = cx.weak_entity();
             let name = p.name.clone();
             let row = self.reorderable(row, Item::Playlist(id), name.clone(), cx);
+            let movable = self.movable(Item::Playlist(id), cx);
             rows.push(
                 playlist_target(
                     Self::opens(row, &self.router, Location::Playlist(id)),
@@ -760,9 +919,14 @@ impl LibraryPanel {
                     let this = this.clone();
                     let menu = playlist_playback(menu, id, catalog.clone(), player.clone())
                         .separator()
-                        .item(PopupMenuItem::new("Rename").on_click(move |_, w, cx| {
-                            let _ = this.update(cx, |s, cx| s.rename(Subject::Playlist(id), w, cx));
+                        .item(PopupMenuItem::new("Rename").on_click({
+                            let this = this.clone();
+                            move |_, w, cx| {
+                                let _ =
+                                    this.update(cx, |s, cx| s.rename(Subject::Playlist(id), w, cx));
+                            }
                         }));
+                    let menu = Self::order_items(menu, this, Item::Playlist(id), movable);
                     playlist_editing(menu, &name, id, catalog.clone(), w, cx)
                 })
                 .into_any_element(),
@@ -1066,8 +1230,16 @@ mod tests {
 
     #[test]
     fn saved_sidebar_order_survives_additions_and_deletions() {
-        let ids = super::move_to(&[4, 2, 1], [1, 2, 3].into_iter(), 3, 2);
+        let ids = super::move_to(&[4, 2, 1], [1, 2, 3].into_iter(), 3, (2, false));
         assert_eq!(ids, [3, 2, 1]);
+        // The edge the insertion line shows is where the item lands, in
+        // either direction.
+        let moved = |from, to| super::move_to(&[], [1, 2, 3].into_iter(), from, to);
+        assert_eq!(moved(1, (2, true)), [2, 1, 3]);
+        assert_eq!(moved(1, (2, false)), [1, 2, 3]);
+        assert_eq!(moved(3, (1, false)), [3, 1, 2]);
+        assert_eq!(moved(3, (2, true)), [1, 2, 3]);
+        assert_eq!(moved(1, (3, true)), [2, 3, 1]);
         let state = LibraryState {
             collections: ids,
             playlists_first: true,

@@ -16,15 +16,16 @@ use crate::collection::ReleaseLayout as Preference;
 const GUTTER: f32 = 12.;
 
 /// Negotiate the identity's share after reserving a readable track row.
-/// A listener who prefers columns accepts a smaller title measure.
-fn side_width(width: f32, preference: Preference, title: f32, scale: f32) -> Option<f32> {
+/// Automatic changes layout at one width for every release, so moving
+/// between releases in a pane never flips it; a long title wraps instead.
+/// A listener who prefers columns accepts a narrower identity.
+fn side_width(width: f32, preference: Preference, scale: f32) -> Option<f32> {
     if preference == Preference::Single {
         return None;
     }
     let tracks = LISTING_ARTIST_COLUMN * scale + GUTTER;
-    let padding = 2. * crate::theme::size::INSET;
     let minimum = match preference {
-        Preference::Automatic => (title * 0.68 + padding).clamp(256. * scale, 340. * scale),
+        Preference::Automatic => 288. * scale,
         _ => 224. * scale,
     };
     (width >= minimum + tracks)
@@ -214,33 +215,10 @@ fn surface_at(
     window: &mut Window,
     cx: &mut Context<Browser>,
 ) -> AnyElement {
-    let delegate = browser.table.read(cx).delegate();
-    let title = delegate
-        .page_discs
-        .first()
-        .map(|d| {
-            d.release
-                .as_ref()
-                .or(browser.membership.as_ref())
-                .map_or(d.title.as_str(), |r| r.title.as_str())
-        })
-        .unwrap_or("");
-    let title = f32::from(crate::theme::label_width_weighted(
-        title.to_owned().into(),
-        px(crate::theme::size::release_title()),
-        FontWeight::SEMIBOLD,
-        window,
-    ));
     let scale = crate::theme::size::type_scale();
     let font = window.text_style().font();
     let density = crate::theme::density();
-    let side = side_width(
-        f32::from(page.width),
-        browser.prefs.release_layout,
-        title,
-        scale,
-    )
-    .map(px);
+    let side = side_width(f32::from(page.width), browser.prefs.release_layout, scale).map(px);
     let list_width = page.width - side.unwrap_or_default();
     let width = (list_width - px(GUTTER)).max(px(1.));
     let table = &browser.table;
@@ -522,14 +500,16 @@ mod tests {
     fn columns_yield_to_the_track_measure_and_restore_the_requested_layout() {
         for scale in [0.92, 1., 1.14] {
             for pref in [Preference::Automatic, Preference::Two] {
-                assert!(side_width(600., pref, 500., scale).is_none());
-                let side = side_width(1200., pref, 500., scale).unwrap();
+                assert!(side_width(600., pref, scale).is_none());
+                let side = side_width(1200., pref, scale).unwrap();
                 assert!(1200. - side >= super::LISTING_ARTIST_COLUMN * scale + super::GUTTER);
             }
         }
-        assert!(side_width(800., Preference::Automatic, 500., 1.).is_none());
-        assert!(side_width(800., Preference::Two, 500., 1.).is_some());
-        assert!(side_width(2000., Preference::Single, 80., 1.).is_none());
+        // Automatic keeps one breakpoint, whatever the release is called.
+        assert!(side_width(819., Preference::Automatic, 1.).is_none());
+        assert!(side_width(820., Preference::Automatic, 1.).is_some());
+        assert!(side_width(800., Preference::Two, 1.).is_some());
+        assert!(side_width(2000., Preference::Single, 1.).is_none());
     }
     #[test]
     fn the_artwork_gives_way_so_the_cds_stay_on_a_short_page() {

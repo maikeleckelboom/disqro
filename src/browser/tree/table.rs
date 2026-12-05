@@ -518,10 +518,24 @@ impl TableDelegate for TreeTable {
             return cell;
         };
         match row {
-            TreeRow::Message { depth, text, .. } => cell
+            TreeRow::Message {
+                depth,
+                text,
+                loading,
+                ..
+            } => cell
                 .pl(px((*depth).min(10) as f32 * INDENT + MESSAGE_INSET))
                 .text_color(m.text_faint)
-                .child(div().truncate().child(text.clone())),
+                .map(|cell| {
+                    if *loading {
+                        cell.child(crate::activity::Activity::running(
+                            ("tree-loading", index),
+                            "Loading folder",
+                        ))
+                    } else {
+                        cell.child(div().truncate().child(text.clone()))
+                    }
+                }),
             TreeRow::Released { .. } => cell,
             TreeRow::Node {
                 node,

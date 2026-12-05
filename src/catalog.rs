@@ -226,7 +226,47 @@ pub struct Collection {
     pub root: store::Root,
     pub online: bool,
     /// What the indexer is doing, while it is busy with this collection.
-    pub status: Option<String>,
+    pub status: Option<ScanStatus>,
+}
+
+/// What the indexer is doing with a collection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScanStatus {
+    /// Waiting behind another collection's scan.
+    Waiting,
+    /// Walking the collection's folders.
+    Walking,
+    /// The collection is browsable; tags are still being read.
+    Indexed { tracks: usize },
+    /// Reading tags: `done` of `total` files.
+    Reading { done: usize, total: usize },
+}
+
+impl ScanStatus {
+    /// What the indexer is doing, in words.
+    pub fn label(self) -> String {
+        match self {
+            Self::Waiting => "Waiting to scan".into(),
+            Self::Walking => "Scanning".into(),
+            Self::Indexed { tracks } => format!("Reading tags · {tracks} tracks"),
+            Self::Reading { done, total } => format!("Reading tags · {done} of {total}"),
+        }
+    }
+
+    /// How far along the scan is: known only while tags are read.
+    pub fn phase(self) -> crate::activity::Phase {
+        use crate::activity::Phase;
+        match self {
+            Self::Waiting => Phase::Queued,
+            Self::Walking | Self::Indexed { .. } => Phase::Running,
+            Self::Reading { done, total } => Phase::Progress(done as f32 / total.max(1) as f32),
+        }
+    }
+
+    /// The scan's indicator.
+    pub fn activity(self, id: impl Into<gpui_kit::ElementId>) -> crate::activity::Activity {
+        crate::activity::Activity::new(id, self.label(), self.phase())
+    }
 }
 
 /// The parts of a playlist that an edit can change.
@@ -615,7 +655,7 @@ impl Catalog {
                 let old = previous.iter().find(|c| c.root.id == root.id);
                 Collection {
                     online: old.is_none_or(|c| c.online),
-                    status: old.and_then(|c| c.status.clone()),
+                    status: old.and_then(|c| c.status),
                     root,
                 }
             })
@@ -1339,7 +1379,7 @@ impl Catalog {
         }
         self.pending.push_back((id, mode));
         if let Some(c) = self.collections.iter_mut().find(|c| c.root.id == id) {
-            c.status = Some("Waiting to scan".into());
+            c.status = Some(ScanStatus::Waiting);
         }
         self.next_scan(cx);
         cx.notify();
@@ -1407,11 +1447,12 @@ impl Catalog {
         cx: &mut Context<Self>,
     ) {
         let status = match &message {
-            Ok(Progress::Walking) => Some("Scanning".to_string()),
-            Ok(Progress::Indexed(s)) => Some(format!("Reading tags · {} tracks", s.tracks)),
-            Ok(Progress::Reading { done, total }) => {
-                Some(format!("Reading tags · {done} of {total}"))
-            }
+            Ok(Progress::Walking) => Some(ScanStatus::Walking),
+            Ok(Progress::Indexed(s)) => Some(ScanStatus::Indexed { tracks: s.tracks }),
+            Ok(Progress::Reading { done, total }) => Some(ScanStatus::Reading {
+                done: *done,
+                total: *total,
+            }),
             Err(_) => None,
         };
         if let Some(c) = self.collections.iter_mut().find(|c| c.root.id == id) {

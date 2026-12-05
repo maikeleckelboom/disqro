@@ -1,9 +1,17 @@
 use super::*;
 pub(super) use gpui_kit::component::input::InputState;
-use gpui_kit::component::{
-    input::{Input, InputEvent},
-    tooltip::Tooltip,
+use gpui_kit::{
+    assets::IconName,
+    component::{
+        Icon, h_flex,
+        input::{Input, InputEvent},
+        tooltip::Tooltip,
+    },
 };
+
+/// The span control's height, shared by its label and its editor, so
+/// switching between them moves nothing.
+const CONTROL_HEIGHT: f32 = 22.;
 
 /// Preserve an entered frame span exactly at its recording rate. Across
 /// recordings, carry the duration just as the wheel control does.
@@ -138,26 +146,35 @@ impl Waveform {
                 .child(
                     Input::new(input)
                         .xsmall()
-                        .w(px(152.))
-                        .aria_label("Visible waveform span"),
+                        .w(px(112.))
+                        .h(px(CONTROL_HEIGHT))
+                        .aria_label("Visible span"),
                 )
                 .into_any_element();
         }
-        let material = *materials(cx);
-        let control = div()
+        let m = *materials(cx);
+        // The span across the waveform, read like a dimension: arrows to
+        // both edges, then the duration. Clicking it types an exact one.
+        let control = h_flex()
             .id("waveform-zoom")
             .track_focus(&self.zoom_focus)
             .role(gpui_kit::Role::Button)
-            .aria_label(format!("Edit waveform zoom, {title}"))
-            .text_xs()
-            .text_color(material.text_muted)
-            .cursor_text()
-            .hover(|s| s.text_color(material.text))
-            .focus_visible(|s| s.underline())
-            .tooltip(|w, cx| {
-                Tooltip::new("Edit visible duration in seconds (s) or milliseconds (ms)")
-                    .build(w, cx)
-            })
+            .aria_label(format!("Visible span, {title}"))
+            .aria_description("Activate to type a duration in seconds or milliseconds")
+            .flex_shrink_0()
+            .h(px(CONTROL_HEIGHT))
+            .px(px(6.))
+            .gap(px(5.))
+            .items_center()
+            .rounded(px(crate::theme::size::radius()))
+            .border_1()
+            .border_color(transparent_black())
+            .text_size(px(crate::theme::size::text_small()))
+            .text_color(m.text_muted)
+            .cursor_pointer()
+            .hover(|s| s.bg(m.hover).text_color(m.text))
+            .focus_visible(|s| s.border_color(m.focus_line()))
+            .tooltip(|w, cx| Tooltip::new("Visible span · Click to type a duration").build(w, cx))
             .on_click(cx.listener(|panel, _, w, cx| panel.edit_zoom(w, cx)))
             .on_key_down(cx.listener(|panel, e: &KeyDownEvent, w, cx| {
                 if matches!(e.keystroke.key.as_str(), "enter" | "space") {
@@ -166,8 +183,16 @@ impl Waveform {
                     panel.edit_zoom(w, cx);
                 }
             }))
-            .font_features(crate::theme::number_features())
-            .child(title);
+            .child(
+                Icon::new(IconName::MoveHorizontal)
+                    .size(px(crate::theme::size::ICON_SMALL))
+                    .text_color(m.text_faint),
+            )
+            .child(
+                div()
+                    .font_features(crate::theme::number_features())
+                    .child(title),
+            );
         #[cfg(all(windows, feature = "qualification"))]
         let control = {
             use gpui_kit::component::ElementExt;

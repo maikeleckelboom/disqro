@@ -9,6 +9,8 @@ use crate::store::{
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 
 const PREVIEW: usize = 5;
+/// The status while a search runs, shown as an indicator.
+const SEARCHING: &str = "Searching…";
 const PAGE: usize = 20;
 
 /// A playlist's or collection's identity in a result, and the column every
@@ -262,7 +264,7 @@ impl LibrarySearch {
             self.status = "Library unavailable".into();
             return;
         };
-        self.status = "Searching…".into();
+        self.status = SEARCHING.into();
         let limit = self.page.map_or(PREVIEW, |_| PAGE);
         let offset = self.page.unwrap_or(0) * limit;
         let ticket = self.ticket.clone();
@@ -590,7 +592,16 @@ impl Render for LibrarySearch {
                         .py(px(10.))
                         .text_size(px(crate::theme::size::label()))
                         .text_color(m.text_muted)
-                        .child(self.status.clone()),
+                        .map(|d| {
+                            if self.status == SEARCHING {
+                                d.child(crate::activity::Activity::running(
+                                    "search-activity",
+                                    "Searching",
+                                ))
+                            } else {
+                                d.child(self.status.clone())
+                            }
+                        }),
                 )
             })
             .when(no_browser, |d| {

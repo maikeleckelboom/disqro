@@ -720,9 +720,9 @@ impl Waveform {
             })
         } else if coverage.pending > 0 {
             Some(if coverage.approximate > 0 {
-                "Refining waveform"
+                REFINING
             } else {
-                "Loading detail"
+                LOADING_DETAIL
             })
         } else {
             None
@@ -886,9 +886,13 @@ impl Waveform {
     }
 }
 
+/// Detail on its way: shown as an indicator, named by its tooltip.
+const LOADING_DETAIL: &str = "Loading detail";
+const REFINING: &str = "Refining waveform";
+
 impl Waveform {
-    /// The visible span, which edits as a zoom, the display's status, and
-    /// a way back to following playback while the listener inspects.
+    /// The display's status, a way back to following playback while the
+    /// listener inspects, and the visible span, which edits as a zoom.
     fn header(
         &mut self,
         context: super::header::HeaderContext,
@@ -906,10 +910,14 @@ impl Waveform {
             self.coverage
         };
         let inspecting = self.position.inspecting.is_some() && !self.grabbed();
+        // Work in progress is an indicator; a limit or a failure keeps its words.
+        let (notice, working) = match status {
+            Some(status @ (LOADING_DETAIL | REFINING)) => (None, Some(status)),
+            status => (status, None),
+        };
         Some(
             super::header::controls()
-                .child(self.zoom_control(title, cx))
-                .child(match status {
+                .child(match notice {
                     Some(status) => context.detail(status, &material),
                     None => context.space(),
                 })
@@ -924,7 +932,12 @@ impl Waveform {
                                 cx.notify();
                             })),
                     )
-                }),
+                })
+                .children(
+                    working
+                        .map(|label| crate::activity::Activity::running("waveform-detail", label)),
+                )
+                .child(self.zoom_control(title, cx)),
         )
     }
 }

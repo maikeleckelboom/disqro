@@ -507,24 +507,23 @@ fn browser_menu(
     }
 }
 
-/// What the browser is doing, when it is worth saying: a slow folder scan or
+/// What the browser is doing, when it is worth showing: a slow folder scan or
 /// a collection being indexed.
-fn status(b: &Browser, cx: &App) -> Option<String> {
+fn activity(b: &Browser, cx: &App) -> Option<crate::activity::Activity> {
     let catalog = b.catalog.read(cx);
-    let indexing = match &b.location {
-        Location::Library(Some(r)) => catalog.collection(*r).and_then(|c| c.status.clone()),
-        Location::Library(None) => catalog.collections.iter().find_map(|c| c.status.clone()),
-        _ => None,
-    };
     if b.busy && b.slow {
         let n = b.count;
-        Some(format!(
-            "Scanning · {n} {}",
-            if n == 1 { "track" } else { "tracks" }
-        ))
-    } else {
-        indexing
+        return Some(crate::activity::Activity::running(
+            "browser-activity",
+            format!("Scanning · {n} {}", if n == 1 { "track" } else { "tracks" }),
+        ));
     }
+    match &b.location {
+        Location::Library(Some(r)) => catalog.collection(*r).and_then(|c| c.status),
+        Location::Library(None) => catalog.collections.iter().find_map(|c| c.status),
+        _ => None,
+    }
+    .map(|status| status.activity("browser-activity"))
 }
 
 impl PanelContent for BrowserPane {
@@ -837,7 +836,19 @@ impl Browser {
             .clone();
         let views = self.header_views();
         let selection = views.selection();
-        let layout = ToolbarLayout::new(width, selection.map(|selected| selected.width(window)));
+        // The grip and Add Panel follow the location when the pane shows no tab.
+        let leading = px(header.leading_room());
+        // Work in progress sits beside the controls it does not displace.
+        let activity = activity(self, cx);
+        let busy = if activity.is_some() {
+            px(crate::activity::SIZE + CONTROL_GAP)
+        } else {
+            px(0.)
+        };
+        let layout = ToolbarLayout::new(
+            (width - leading - busy).max(px(0.)),
+            selection.map(|selected| selected.width(window)),
+        );
         if let Some(address) = self.address.as_ref().and_then(WeakEntity::upgrade) {
             address.update(cx, |bar, cx| bar.set_width(layout.address, cx));
         }
@@ -872,7 +883,10 @@ impl Browser {
                     .items_center()
                     .children(address),
             )
-            .child(header.space().min_w(px(ADDRESS_GAP)))
+            .child(header.space().min_w(leading + px(ADDRESS_GAP)))
+            .when_some(activity, |bar, activity| {
+                bar.child(div().flex_shrink_0().mr(px(CONTROL_GAP)).child(activity))
+            })
             .child(
                 h_flex()
                     .id("browser-controls")
@@ -1635,15 +1649,6 @@ impl Render for Browser {
         if let Some(library) = &self.visual_library {
             return view.child(div().flex_1().min_h_0().child(library.clone()));
         }
-        if let Some(message) = status(self, cx) {
-            view = view.child(
-                div()
-                    .px(px(10.))
-                    .text_size(px(size::text_small()))
-                    .text_color(m.text_muted)
-                    .child(message),
-            );
-        }
         if let Some(notice) = &self.notice {
             view = view.child(
                 gpui_kit::component::h_flex()
@@ -1853,7 +1858,7 @@ mod tests {
 
     #[test]
     fn panel_minimum_fits_the_leaf_ancestor_overflow_and_all_controls() {
-        for density in Density::ALL {
+        for &(density, _) in Density::OPTIONS {
             let metrics = density.metrics();
             let width = px((super::TYPE.minimum_content)(metrics).width);
             let layout = ToolbarLayout::fit(width, Some(px(130.)), metrics.icon_button);

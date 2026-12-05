@@ -211,15 +211,12 @@ pub enum Density {
 }
 
 impl Density {
-    pub const ALL: [Self; 3] = [Self::Compact, Self::Standard, Self::Comfortable];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Compact => "Compact",
-            Self::Standard => "Standard",
-            Self::Comfortable => "Comfortable",
-        }
-    }
+    /// The densities in the order Settings shows them, under these names.
+    pub const OPTIONS: &'static [(Self, &'static str)] = &[
+        (Self::Compact, "Compact"),
+        (Self::Standard, "Standard"),
+        (Self::Comfortable, "Comfortable"),
+    ];
 
     pub fn metrics(self) -> &'static Metrics {
         match self {

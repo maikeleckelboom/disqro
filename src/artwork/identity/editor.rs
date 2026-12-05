@@ -227,12 +227,10 @@ impl Render for Editor {
                         cx.listener(move |e, _, _, cx| choose(e, cx)),
                     ))
                     .when(importing, |row| {
-                        row.child(
-                            div()
-                                .text_size(px(crate::theme::size::text_small()))
-                                .text_color(m.text_muted)
-                                .child("Preparing image…"),
-                        )
+                        row.child(crate::activity::Activity::running(
+                            "artwork-import",
+                            "Preparing image",
+                        ))
                     })
             }
         };
