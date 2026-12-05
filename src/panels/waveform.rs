@@ -37,7 +37,7 @@ use scrub::Press;
 
 pub static TYPE: PanelType = PanelType {
     key: "dekzer.waveform",
-    minimum_content: size(256., 108.),
+    minimum_content: |_| size(256., 108.),
     title: "Waveform",
     instances: Instances::Multiple,
     home: Home::Main,
@@ -634,6 +634,9 @@ impl Waveform {
     /// surface's viewport counts from their start.
     /// The panel's waveform continues the panel's surface.
     fn surface(&self, track: &WaveTrack, cx: &App) -> Surface {
+        let m = materials(cx);
+        self.texture
+            .set_background_opacity(if m.canvas.a < 1. { 0 } else { 255 });
         let reach = track.navigable.clone();
         let viewport = self.position.viewport;
         Surface {
@@ -644,7 +647,10 @@ impl Waveform {
                 ..viewport
             },
             playable: reach,
-            background: crate::theme::display_code(materials(cx).canvas),
+            background: crate::theme::display_code(m.canvas),
+            light: m.light,
+            intensity: m.waveform_intensity,
+            translucent: m.canvas.a < 1.,
         }
     }
 
@@ -891,7 +897,7 @@ impl Waveform {
         let material = *materials(cx);
         let track = self.player.read(cx).wave_track()?;
         let seconds = self.position.viewport.span / f64::from(track.source.rate);
-        let title = format!("{} visible", zoom::duration_label(seconds));
+        let title = zoom::scale_label(seconds);
         let status = if self.texture.unavailable() {
             Some("Waveform display unavailable")
         } else if self.texture.limited() {

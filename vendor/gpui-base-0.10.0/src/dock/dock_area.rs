@@ -1293,11 +1293,22 @@ impl DockArea {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // Closed sidebars retain their requested size for restoration. Only
+        // their visible strip participates in the current drag.
         let opposite = match placement {
-            DockPlacement::Left => self.dock_size(DockPlacement::Right),
-            DockPlacement::Right => self.dock_size(DockPlacement::Left),
+            DockPlacement::Left => Some(DockPlacement::Right),
+            DockPlacement::Right => Some(DockPlacement::Left),
             _ => None,
-        };
+        }
+        .and_then(|side| {
+            self.docks.get(&side).map(|pane| {
+                if pane.dock.is_open() {
+                    pane.dock.size().max(self.dock_min_extent(side, cx))
+                } else {
+                    self.renderer.closed_dock_extent(side)
+                }
+            })
+        });
         // Sizing reads the pointer against the edge the dock physically sits on.
         let sizing = DockSizing::new(placement.physical(crate::LayoutDirection::global(cx)))
             .with_area_bounds(self.bounds)

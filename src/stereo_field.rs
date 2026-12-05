@@ -1,6 +1,6 @@
 //! Paired PCM occupancy at the largest live subscriber's physical plot size. Sample time controls phosphor
 //! decay, including during digital silence. Neither coordinate is synthesized.
-use crate::spectrum::{Speed, Stereo, choices};
+use crate::spectrum::{Speed, choices};
 use kira::Frame;
 use serde::{Deserialize, Serialize};
 pub const MAX_SIDE: usize = 2049;
@@ -54,22 +54,12 @@ pub struct Analysis {
     pub persistence: Persistence,
     pub gain: Gain,
 }
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     #[serde(flatten)]
     pub analysis: Analysis,
     pub speed: Speed,
-    pub statistics: bool,
-}
-impl Default for Settings {
-    fn default() -> Self {
-        Self {
-            analysis: Analysis::default(),
-            speed: Speed::default(),
-            statistics: true,
-        }
-    }
 }
 impl Axes {
     pub fn coordinates(self, f: Frame) -> (f32, f32) {
@@ -82,7 +72,6 @@ impl Axes {
 pub struct Reading {
     pub side: usize,
     pub bands: Vec<Raster>,
-    pub stereo: Stereo,
 }
 
 #[derive(PartialEq)]
@@ -235,7 +224,7 @@ impl Field {
         *self = next;
     }
 
-    pub fn reading(&self, stereo: Stereo, side: usize) -> Reading {
+    pub fn reading(&self, side: usize) -> Reading {
         let side = side.clamp(3, MAX_SIDE);
         // A one-dimensional sweep spends half as long in a pixel when its
         // diameter doubles. Compensate that linear change without making a
@@ -317,11 +306,7 @@ impl Field {
                 *out = intensity(hits);
             }
         }
-        Reading {
-            side,
-            bands,
-            stereo,
-        }
+        Reading { side, bands }
     }
 }
 

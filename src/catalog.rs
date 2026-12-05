@@ -1266,6 +1266,28 @@ impl Catalog {
             },
         );
     }
+    pub fn rename_root(&mut self, id: RootId, name: String, cx: &mut Context<Self>) {
+        if name.trim().is_empty()
+            || self
+                .collection(id)
+                .is_none_or(|c| c.root.name == name.trim())
+        {
+            return;
+        }
+        self.request(
+            cx,
+            move |s| {
+                s.rename_root(id, &name)?;
+                s.roots()
+            },
+            |c, roots, cx| {
+                c.set_roots(roots);
+                cx.emit(CatalogEvent::Changed);
+                cx.notify();
+            },
+        );
+    }
+
     pub fn remove_root(&mut self, id: RootId, cx: &mut Context<Self>) {
         self.pending.retain(|(r, _)| *r != id);
         if let Some((root, _, alive)) = &self.scanning

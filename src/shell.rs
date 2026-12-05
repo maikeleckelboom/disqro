@@ -78,6 +78,7 @@ gpui_kit::actions!(
         Quit,
         ToggleLike,
         ActivateTrackLike,
+        OpenTrackArtist,
         RateOne,
         RateTwo,
         RateThree,
@@ -127,6 +128,8 @@ pub fn bind_keys(cx: &mut App) {
             Some("Dekzer && !Input && !NavigationRow && !TransportControl && !PanelIconButton && !CuePointControl && !SettingsDestination"),
         ),
         KeyBinding::new("enter", PlaySelected, Some("DataTable && !PanelIconButton")),
+        KeyBinding::new("enter", OpenTrackArtist, Some("TrackArtist")),
+        KeyBinding::new("space", OpenTrackArtist, Some("TrackArtist")),
         KeyBinding::new("enter", ActivateTrackLike, Some("TrackLike")),
         KeyBinding::new("space", ActivateTrackLike, Some("TrackLike")),
         KeyBinding::new("enter", OpenDirectory, Some("Tree")),
@@ -306,7 +309,12 @@ impl Shell {
                 Some("Workspace storage is unavailable.".into()),
             ),
         };
-        crate::theme::set_density(saved.appearance.density, cx);
+        crate::theme::apply_requested(saved.appearance, cx);
+        crate::theme::sync_window(window, cx);
+        cx.observe_window_appearance(window, |_, _, cx| {
+            crate::theme::apply_requested(crate::theme::requested(cx), cx);
+        })
+        .detach();
         let volume = saved.volume.clamp(0., 1.);
         let catalog = cx.new(Catalog::new);
         let listening = crate::store::Store::location().map(|path| {
@@ -356,7 +364,6 @@ impl Shell {
             cx,
         );
         let services = Services {
-            field_readouts: cx.new(|_| Default::default()),
             player: player.clone(),
             wave_motion,
             catalog: catalog.clone(),
@@ -1426,9 +1433,7 @@ impl Shell {
                 position: p.status.position,
             }),
             window: self.prefs,
-            appearance: profile::AppearancePrefs {
-                density: crate::theme::density(),
-            },
+            appearance: crate::theme::requested(cx),
             collection: router.template.prefs.clone(),
             expanded: files.expanded(cx),
             identities: crate::artwork::identity::authority(cx)
@@ -1564,7 +1569,7 @@ impl Shell {
         match e {
             #[cfg(windows)]
             SystemEvent::AnimationPreferenceChanged => {
-                cx.set_reduce_motion(crate::system::reduce_motion())
+                crate::theme::apply_requested(crate::theme::requested(cx), cx)
             }
             SystemEvent::TrayUnavailable => {
                 if self.hidden_to_tray {
@@ -1863,6 +1868,7 @@ fn tab_menu(
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        crate::theme::sync_window(window, cx);
         let full_results = self.search_visible && self.search.read(cx).full_results();
         let covered = full_results || self.settings.is_some();
         if self.dock_covered != covered {
@@ -1896,9 +1902,13 @@ impl Render for Shell {
             ))
             .track_focus(&self.focus)
             .size_full()
-            .bg(m.canvas)
+            .bg(if m.canvas.a < 1. {
+                transparent_black()
+            } else {
+                m.canvas
+            })
             .text_color(m.text)
-            .text_size(px(crate::theme::size::TEXT))
+            .text_size(px(crate::theme::size::text()))
             .on_action(cx.listener(|s, _: &OpenFolder, w, cx| {
                 let browser = s.ensure_browser(w, cx);
                 browser.update(cx, |b, cx| b.choose(w, cx))

@@ -23,7 +23,7 @@ use plot::Plot;
 
 pub static SPECTROGRAM: PanelType = PanelType {
     key: "dekzer.spectrogram",
-    minimum_content: size(208., 128.),
+    minimum_content: |_| size(208., 128.),
     title: "Spectrogram",
     instances: Instances::Multiple,
     home: Home::Main,
@@ -33,7 +33,7 @@ pub static SPECTROGRAM: PanelType = PanelType {
 };
 pub static STEREO_FIELD: PanelType = PanelType {
     key: "dekzer.stereo-field",
-    minimum_content: size(176., 128.),
+    minimum_content: |_| size(176., 128.),
     title: "Stereo Field",
     instances: Instances::Multiple,
     home: Home::Main,
@@ -56,12 +56,10 @@ impl Config {
             Self::Spectral(s) => Delivery {
                 speed: s.speed,
                 field_side,
-                statistics: false,
             },
             Self::Field(s) => Delivery {
                 speed: s.speed,
                 field_side,
-                statistics: s.statistics,
             },
         }
     }
@@ -74,7 +72,6 @@ impl Config {
 }
 struct Changed;
 struct Instrument {
-    field_readouts: Entity<std::collections::HashSet<EntityId>>,
     player: Entity<Player>,
     plot: Entity<Plot>,
     focus: FocusHandle,
@@ -98,15 +95,6 @@ impl Instrument {
             }
         })
         .detach();
-        let id = cx.entity_id();
-        cx.on_release(move |s, cx| {
-            s.field_readouts.update(cx, |fields, cx| {
-                if fields.remove(&id) {
-                    cx.notify();
-                }
-            })
-        })
-        .detach();
         let plot = cx.new(|cx| Plot::new(config, cx));
         cx.subscribe(&plot, |s: &mut Self, _, &plot::FieldSize(side), _| {
             if let Some((sub, _)) = &s.stream {
@@ -115,7 +103,6 @@ impl Instrument {
         })
         .detach();
         Self {
-            field_readouts: s.field_readouts.clone(),
             player: s.player.clone(),
             plot,
             focus: cx.focus_handle(),
@@ -127,20 +114,6 @@ impl Instrument {
         }
     }
     fn sync(&mut self, cx: &mut Context<Self>) {
-        let id = cx.entity_id();
-        let shows_stats = self.presented
-            && self.visible
-            && matches!(self.config,Config::Field(s) if s.statistics);
-        if self.field_readouts.read(cx).contains(&id) != shows_stats {
-            self.field_readouts.update(cx, |fields, cx| {
-                if shows_stats {
-                    fields.insert(id);
-                } else {
-                    fields.remove(&id);
-                }
-                cx.notify();
-            });
-        }
         let p = self.player.read(cx);
         let active = self.presented && self.visible && p.status.output_advancing && !self.frozen;
         if active == self.stream.is_some() {
@@ -270,18 +243,6 @@ impl Instrument {
                     analysis.persistence
                 );
                 setting!(Field, s, Speed, "Refresh rate", speed);
-                menu = menu.item(
-                    PopupMenuItem::new("Stereo statistics")
-                        .checked(s.statistics)
-                        .on_click(move |_, _, cx| {
-                            let _ = this.update(cx, |p, cx| {
-                                if let Config::Field(mut s) = p.config {
-                                    s.statistics = !s.statistics;
-                                    p.configure(Config::Field(s), cx);
-                                }
-                            });
-                        }),
-                );
             }
         }
         menu
@@ -313,6 +274,13 @@ impl PanelContent for Entity<Instrument> {
         }
         .unwrap_or_default()
     }
+    fn tab_actions(&self, cx: &App) -> usize {
+        if matches!(self.read(cx).config, Config::Spectral(_)) {
+            2
+        } else {
+            1
+        }
+    }
     fn header(
         &self,
         header: super::header::HeaderContext,
@@ -327,12 +295,7 @@ impl PanelContent for Entity<Instrument> {
 }
 impl Instrument {
     fn header(&self, header: super::header::HeaderContext, cx: &mut Context<Self>) -> Div {
-        let m = *materials(cx);
         let config = self.config;
-        let (name, detail) = match config {
-            Config::Spectral(s) => (s.view.label(), s.analysis.mode.label()),
-            Config::Field(s) => (s.analysis.ink.label(), s.analysis.axes.label()),
-        };
         let label = format!("{} settings", config.title());
         let this = cx.weak_entity();
         let button = super::header::icon_button("instrument-settings")
@@ -347,11 +310,7 @@ impl Instrument {
             "Freeze history"
         };
         super::header::controls()
-            // The tab already names the default view.
-            .when(name != config.title(), |row| {
-                row.child(super::header::summary(name, &m))
-            })
-            .child(header.detail(if self.frozen { "Frozen" } else { detail }, &m))
+            .child(header.space())
             .when(matches!(config, Config::Spectral(_)), |row| {
                 row.child(
                     super::header::icon_button("history-freeze")

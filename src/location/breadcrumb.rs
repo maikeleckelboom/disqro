@@ -40,7 +40,9 @@ pub(super) fn bind_keys(cx: &mut App) {
     ]);
 }
 
-const FONT_SIZE: f32 = crate::theme::size::TEXT;
+fn font_size() -> f32 {
+    crate::theme::size::text()
+}
 const INSET: f32 = 3.;
 const FIELD_CHROME: f32 = 2. * INSET + 2.;
 const LABEL_PADDING: f32 = 4.;
@@ -418,7 +420,7 @@ impl Breadcrumbs {
             .w(width.min(window.viewport_size().width - px(16.)))
             .p(px(4.))
             .popover_style(cx)
-            .text_size(px(FONT_SIZE))
+            .text_size(px(font_size()))
             .on_action(cx.listener(|trail, _: &PreviousDestination, _, cx| {
                 trail.move_cursor(CursorStep::Previous, cx)
             }))
@@ -597,7 +599,7 @@ impl Breadcrumbs {
                     .min_w_0()
                     .items_center()
                     .px(px(LABEL_PADDING))
-                    .text_size(px(FONT_SIZE))
+                    .text_size(px(font_size()))
                     .overflow_hidden()
                     .child(div().min_w_0().truncate().child(label))
                     .tooltip(move |w, cx| Tooltip::new(description.clone()).build(w, cx)),
@@ -771,7 +773,7 @@ fn label_width(window: &Window, m: Materials, label: SharedString, current: bool
         .text_system()
         .shape_line(
             label,
-            px(FONT_SIZE),
+            px(font_size()),
             &[TextRun {
                 len,
                 font,

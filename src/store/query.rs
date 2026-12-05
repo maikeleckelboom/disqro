@@ -773,9 +773,10 @@ impl Store {
                     t.title, t.artist, t.album, t.number, t.disc_number, t.year, t.duration,
                     t.present AND s.present AND (a.present OR a.id = s.id), t.root_id, s.root_id,
                     s.verified_container, s.audio_scheme, s.verified_audio, t.album_id, credit.name, t.format,
-                    s.id, a.id, a.verified_container
+                    s.id, a.id, a.verified_container, performer.id
                  FROM {from} JOIN files s ON s.id = t.source JOIN files a ON a.id = t.anchor
                  LEFT JOIN artists credit ON credit.id = t.album_artist_id
+                 LEFT JOIN artists performer ON performer.key=t.artist_key AND t.root_id IS NOT NULL
                  WHERE {key} IN ({marks}) {scope_filter}"
             );
             let mut stmt = self.db.prepare_cached(&sql)?;
@@ -810,6 +811,7 @@ impl Store {
                     album: r.get(21)?,
                     root: r.get(16)?,
                     source_root: r.get(17)?,
+                    performer: r.get::<_, Option<i64>>(27)?.map(super::ArtistId),
                     source_id: r.get(24)?,
                     anchor_id: r.get(25)?,
                     part,

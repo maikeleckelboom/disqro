@@ -224,7 +224,7 @@ impl CueHover {
                 .border_1()
                 .border_color(m.control_line)
                 .text_color(m.text)
-                .text_size(px(crate::theme::size::TEXT_SMALL))
+                .text_size(px(crate::theme::size::text_small()))
                 .child(
                     div()
                         .flex_shrink_0()

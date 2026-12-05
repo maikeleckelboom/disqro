@@ -98,7 +98,7 @@ impl Shell {
             .pr(px(6.))
             .gap(px(8.))
             .items_center()
-            .rounded(px(crate::theme::size::RADIUS))
+            .rounded(px(crate::theme::size::radius()))
             .border_1()
             .bg(m.overlay)
             .shadow_md()
@@ -127,7 +127,7 @@ impl Shell {
                     div()
                         .flex_shrink_0()
                         .pr(px(4.))
-                        .text_size(px(crate::theme::size::LABEL))
+                        .text_size(px(crate::theme::size::label()))
                         .text_color(m.text_faint)
                         .child("Ctrl+K"),
                 )
@@ -437,7 +437,7 @@ impl LibrarySearch {
                         .px(px(8.))
                         .pt(px(8.))
                         .pb(px(3.))
-                        .text_size(px(crate::theme::size::LABEL))
+                        .text_size(px(crate::theme::size::label()))
                         .text_color(m.text_faint)
                         .child(group),
                 )
@@ -480,14 +480,14 @@ impl LibrarySearch {
                                     .child(
                                         div()
                                             .truncate()
-                                            .text_size(px(crate::theme::size::TEXT))
+                                            .text_size(px(crate::theme::size::text()))
                                             .child(hit.title.clone()),
                                     )
                                     .when(!hit.context.is_empty(), |d| {
                                         d.child(
                                             div()
                                                 .truncate()
-                                                .text_size(px(crate::theme::size::LABEL))
+                                                .text_size(px(crate::theme::size::label()))
                                                 .text_color(m.text_muted)
                                                 .child(hit.context.clone()),
                                         )
@@ -588,7 +588,7 @@ impl Render for LibrarySearch {
                     div()
                         .px(px(8.))
                         .py(px(10.))
-                        .text_size(px(crate::theme::size::LABEL))
+                        .text_size(px(crate::theme::size::label()))
                         .text_color(m.text_muted)
                         .child(self.status.clone()),
                 )

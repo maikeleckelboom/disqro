@@ -15,11 +15,10 @@ use gpui_kit::{
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicU8, Ordering};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Appearance {
-    #[default]
-    Dark,
-}
+mod appearance;
+pub use appearance::{
+    Appearance, AppearancePrefs, apply_requested, preferences, requested, sync_window,
+};
 
 #[derive(Clone, Copy)]
 pub struct Materials {
@@ -56,6 +55,8 @@ pub struct Materials {
     pub danger: Hsla,
     pub warning: Hsla,
     pub wave: Wave,
+    pub light: bool,
+    pub waveform_intensity: f64,
 }
 
 /// The waveform keeps its own colors so it never tints the interface. Its
@@ -66,15 +67,6 @@ pub struct Wave {
 }
 
 impl Global for Materials {}
-
-/// The dark canvas. Analyzers' color ramps start from it, so their silence
-/// is the panel's own surface.
-pub(crate) const DARK_CANVAS: u32 = 0x111113;
-
-/// `color` as 8-bit sRGB display codes, at compile time.
-pub(crate) const fn code(color: u32) -> [u8; 3] {
-    [(color >> 16) as u8, (color >> 8) as u8, color as u8]
-}
 
 fn hex(v: u32) -> Hsla {
     rgb(v).into()
@@ -90,7 +82,7 @@ impl Materials {
     pub fn dark() -> Self {
         Self {
             chrome: hex(0x0b0b0d),
-            canvas: hex(DARK_CANVAS),
+            canvas: hex(0x111113),
             transport: hex(0x0d0d0f),
             raised: hex(0x18181b),
             overlay: hex(0x1d1d21),
@@ -108,14 +100,11 @@ impl Materials {
             control_hover: hexa(0xffffff, 0.11),
             danger: hex(0xe5675f),
             warning: hex(0xd8ad5c),
+            light: false,
+            waveform_intensity: 1.0,
             wave: Wave {
                 cursor: hex(0xf1f1f3),
             },
-        }
-    }
-    pub fn for_appearance(appearance: Appearance) -> Self {
-        match appearance {
-            Appearance::Dark => Self::dark(),
         }
     }
     /// The outline of whatever holds keyboard focus. Rows and tabs reserve a
@@ -131,7 +120,7 @@ impl Materials {
     /// A placeholder for something that has no picture, such as a release
     /// without artwork: a quiet tile that never reads as artwork itself.
     pub fn placeholder(&self) -> Hsla {
-        hexa(0xffffff, 0.035)
+        self.text.opacity(0.045)
     }
     /// Where a dragged tab or panel will land: a translucent ghost of the
     /// resulting region with a hairline edge, quieter than a selection.
@@ -150,19 +139,47 @@ impl Materials {
 /// own, so headers, rows and controls line up across panels that sit side
 /// by side.
 pub mod size {
+    use std::cell::Cell;
+    thread_local! {
+        static TYPE_SCALE: Cell<f32> = const { Cell::new(1.) };
+        static CORNER: Cell<f32> = const { Cell::new(6.) };
+    }
+    pub(super) fn set_proportions(scale: f32, radius: f32) {
+        TYPE_SCALE.set(scale);
+        CORNER.set(radius);
+    }
+    pub fn radius() -> f32 {
+        CORNER.get()
+    }
+    pub fn type_scale() -> f32 {
+        TYPE_SCALE.get()
+    }
+
     // Type scale. Density never changes it.
     /// Rows, tab labels, menus and body text.
-    pub const TEXT: f32 = 14.;
+    pub fn text() -> f32 {
+        14. * type_scale()
+    }
     /// Secondary text: artists beside titles, durations, counts and status.
-    pub const TEXT_SMALL: f32 = 13.;
+    pub fn text_small() -> f32 {
+        13. * type_scale()
+    }
     /// Table column headings, section headings, axis and measurement labels.
-    pub const LABEL: f32 = 12.;
+    pub fn label() -> f32 {
+        12. * type_scale()
+    }
     /// The recording that is playing, and other single prominent titles.
-    pub const TITLE: f32 = 16.;
+    pub fn title() -> f32 {
+        16. * type_scale()
+    }
     /// The title of a page in a destination such as Settings.
-    pub const PAGE_TITLE: f32 = 20.;
+    pub fn page_title() -> f32 {
+        20. * type_scale()
+    }
     /// Display title for the release introduction.
-    pub const RELEASE_TITLE: f32 = 24.;
+    pub fn release_title() -> f32 {
+        24. * type_scale()
+    }
 
     // Icons.
     pub const ICON: f32 = 16.;
@@ -175,10 +192,6 @@ pub mod size {
     /// Space between groups of related controls.
     pub const GAP: f32 = 8.;
 
-    // Shape.
-    /// Controls, rows and selection. Tabs are square: they continue into
-    /// their panel.
-    pub const RADIUS: f32 = 6.;
     /// Minimum usable space for appending a dragged tab to a group.
     pub const TAB_DROP: f32 = 8.;
     /// The inset of a drop preview from the region it describes.
@@ -306,38 +319,24 @@ pub fn set_density(density: Density, cx: &mut App) -> bool {
     changed
 }
 
-/// The appearance preferences the theme owns. `saved` records a change.
-pub fn preferences(registry: &mut crate::settings::Registry, saved: impl Fn(&mut App) + 'static) {
-    let item = crate::settings::choice(
-        "Density",
-        Density::ALL.map(|d| (d, d.label())),
-        Density::default(),
-        |_| density(),
-        move |d, cx| {
-            if set_density(d, cx) {
-                saved(cx);
-            }
-        },
-    )
-    .description("How much room rows, headers and controls take. Text keeps its size.")
-    .keywords([
-        "compact",
-        "standard",
-        "comfortable",
-        "spacing",
-        "row height",
-    ]);
-    registry.add(crate::settings::Section::Appearance, "Layout", item);
+thread_local! {
+    static PROPORTIONAL_FIGURES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Figures that line up in columns: durations, counts, levels and times.
+/// OpenType numeral metrics shared by durations, counts, levels and times.
 ///
 /// Rows and the player's clock ask for these on every frame, so they share
 /// one allocation.
-pub fn tabular() -> FontFeatures {
+pub fn number_features() -> FontFeatures {
     static TABULAR: std::sync::LazyLock<FontFeatures> =
         std::sync::LazyLock::new(|| FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])));
-    TABULAR.clone()
+    static PROPORTIONAL: std::sync::LazyLock<FontFeatures> =
+        std::sync::LazyLock::new(|| FontFeatures(std::sync::Arc::new(vec![("pnum".into(), 1)])));
+    if PROPORTIONAL_FIGURES.get() {
+        PROPORTIONAL.clone()
+    } else {
+        TABULAR.clone()
+    }
 }
 
 /// `color` in the 8-bit sRGB display codes Waveform Native composes in, so
@@ -397,22 +396,37 @@ pub(crate) fn interface_font() -> &'static str {
 }
 
 pub fn install(appearance: Appearance, cx: &mut App) {
-    let m = Materials::for_appearance(appearance);
-    Theme::change(ThemeMode::Dark, None, cx);
+    apply_requested(AppearancePrefs::with_theme(appearance), cx);
+}
+
+fn install_materials(m: Materials, prefs: AppearancePrefs, light: bool, cx: &mut App) {
+    Theme::change(
+        if light {
+            ThemeMode::Light
+        } else {
+            ThemeMode::Dark
+        },
+        None,
+        cx,
+    );
     Theme::update(cx, |t| {
-        t.font_family = interface_font().into();
+        t.font_family = prefs.font.family().into();
         // Kit sizes its menus, fields and small controls from the rem. At 16
         // px its menu text is 14 px, Dekzer's body size, with rows to match.
         // Dekzer's own surfaces give their text sizes explicitly, and the
-        // window's default text stays `size::TEXT`.
-        t.font_size = px(16.);
-        t.radius = px(size::RADIUS);
-        t.radius_lg = px(10.);
+        // window's default text stays `size::text()`.
+        t.font_size = px(16. * prefs.type_size.factor());
+        t.radius = px(prefs.corners.radius());
+        t.radius_lg = px(prefs.corners.radius() + 4.);
         t.shadow = true;
         t.list.active_highlight = true;
 
         let c = &mut t.colors;
-        c.background = m.canvas;
+        c.background = if m.canvas.a < 1. {
+            transparent_black()
+        } else {
+            m.canvas
+        };
         c.foreground = m.text;
         c.muted = m.control;
         c.muted_foreground = m.text_muted;
@@ -427,8 +441,8 @@ pub fn install(appearance: Appearance, cx: &mut App) {
         c.accent = m.hover;
         c.accent_foreground = m.text;
         c.primary = m.accent;
-        c.primary_hover = hex(0xa5c0d9);
-        c.primary_active = hex(0x7f9db9);
+        c.primary_hover = m.accent.blend(m.text.opacity(0.16));
+        c.primary_active = m.accent.blend(m.chrome.opacity(0.14));
         c.primary_foreground = m.on_accent;
         c.secondary = m.control;
         c.secondary_hover = m.control_hover;
@@ -489,7 +503,9 @@ pub fn install(appearance: Appearance, cx: &mut App) {
         c.list_head = m.chrome;
         c.list_highlight_foreground = m.accent;
 
-        c.table = m.canvas;
+        // Panels provide the surface once. A second translucent table fill
+        // would make the desktop disappear under the library.
+        c.table = transparent_black();
         c.table_head = m.canvas;
         c.table_head_foreground = m.text_faint;
         c.table_row_border = hexa(0x000000, 0.);
@@ -499,12 +515,12 @@ pub fn install(appearance: Appearance, cx: &mut App) {
         c.table_active_border = m.accent.opacity(0.45);
 
         c.scrollbar = hexa(0x000000, 0.);
-        c.scrollbar_thumb = hexa(0xffffff, 0.13);
-        c.scrollbar_thumb_hover = hexa(0xffffff, 0.24);
+        c.scrollbar_thumb = m.text.opacity(0.17);
+        c.scrollbar_thumb_hover = m.text.opacity(0.30);
         c.slider_bar = m.accent;
         c.slider_thumb = m.text;
         c.progress_bar = m.accent;
-        c.switch = hex(0x3a3a40);
+        c.switch = if light { hex(0xbabcc2) } else { hex(0x3a3a40) };
         c.switch_thumb = m.text;
         c.skeleton = m.raised;
         c.link = m.accent;

@@ -601,9 +601,9 @@ impl TableDelegate for TreeTable {
                             .flex_shrink_0()
                             .pl(px(crate::theme::size::GAP))
                             .pr(px(crate::theme::size::GAP))
-                            .text_size(px(crate::theme::size::TEXT_SMALL))
+                            .text_size(px(crate::theme::size::text_small()))
                             .text_color(m.text_faint)
-                            .font_features(crate::theme::tabular())
+                            .font_features(crate::theme::number_features())
                             .child(extent)
                     }))
             }

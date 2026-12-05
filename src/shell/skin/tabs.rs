@@ -10,7 +10,7 @@ pub(super) fn label_width(group: &TabGroupContext, ix: usize, window: &Window, c
     let panel = &group.panels()[ix];
     let text = crate::theme::label_width_weighted(
         tab_label(panel, cx),
-        px(crate::theme::size::TEXT),
+        px(crate::theme::size::text()),
         FontWeight::MEDIUM,
         window,
     );
@@ -40,7 +40,7 @@ pub(super) fn keyboard_tab(
         .tab_stop(selected)
         .focus_visible(|d| {
             d.border_color(materials(cx).focus_line())
-                .rounded(px(crate::theme::size::RADIUS))
+                .rounded(px(crate::theme::size::radius()))
         })
         .on_key_down(move |event, window, cx| {
             if event.keystroke.modifiers.modified() {

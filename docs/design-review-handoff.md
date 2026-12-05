@@ -2,6 +2,14 @@
 
 This review covers the interface refinements across the shell, tabs, sidebar, browser toolbar, menus, player and track table. The objective was a consistent visual language while keeping the flexible workspace intact. [Design specification](design-foundations.md)
 
+## Appearance and adaptive workspace
+
+Review branches are `feat/appearance-workspace` in Dekzer and `feat/alpha-presentation` in Waveform Native. The engine's 18 local merge gates passed on the pinned revision. Native evidence is under `C:/dev/dekzer-mission-evidence/appearance-workspace`. The two repositories require independent review. Windows resource 1 contains all 15 approved icon sizes for the executable, window and tray. The application menu retains its hamburger glyph.
+
+Appearance owns requested preferences and resolves the palette and Windows material. Waveform Native accepts straight RGBA host presentation and keeps its musical evidence independent. The dock uses functional panel minimums. Each browser negotiates the release introduction after it receives space. At 144 DPI on Windows 11 build 26300, the native journeys switched all five materials during playback, confirmed an opaque fallback retained the requested Mica, restored release and sidebar state across restarts, and appended a browser tab to a playing analyzer group. A physical mouse moved a browser by its free header into the Queue group while the window stayed in place. The adjacent caption still answered the Windows drag hit test. Transparent content changed over black and white test windows while solid content kept the same RGB value. [Native workspace captures](evidence/appearance-workspace/native-workspaces.webp)
+
+The release keeps one outer divider so the track list retains its measured width. Text-only credits from unindexed files have no catalog artist destination. Native review covered a 150% display and the forced opaque renderer on Windows 11. Earlier Windows builds and other physical display scales remain unverified.
+
 ## Stability contracts for the frontend overhaul
 
 - The player waveform owns explicit Fit or a preferred time span in seconds. The docked Waveform panel owns an independent span. Preserve both across playback transitions, including temporary limits imposed by short recordings. Follow and inspection use the shared playback clock independently of rendering detail. An inspected frame can be reused only for the same playback anchor, evidence generation, reachable range, overview and viewport.
@@ -39,7 +47,7 @@ The owner’s Thunderdome workspace reproduced the seven-to-nine-column failure 
 
 ## Visual identity refinement
 
-Waveform Native [PR #24](https://github.com/maikeleckelboom/waveform-native/pull/24) adds an optional opaque RGB background to `Style`. Dekzer supplies its transport or canvas material. The engine retains its dark and light defaults for other hosts. Alpha-aware compositing belongs to a future mission.
+Waveform Native [PR #24](https://github.com/maikeleckelboom/waveform-native/pull/24) adds an optional opaque RGB background to `Style`. Dekzer supplies its transport or canvas material. The engine retains its dark and light defaults for other hosts. The appearance mission extends this contract with alpha-aware compositing.
 
 - Settings Back occludes the draggable caption beneath it. The pointer journey checks client hits on application controls, the native codes for window buttons, a draggable area in Settings and restoration of workspace tabs after clicking Back.
 - Surfaces: one content surface (`canvas`) for every panel and header regardless of placement, `chrome` for the frame, `transport` for the player. Waveforms and analyzers continue their surface.
@@ -94,7 +102,7 @@ At 150% scaling, the copied Hardcore layout showed 7 pending cells on scroll ret
 **Decisions.**
 
 - A release and its CDs share one identity with a scope row: **All CDs**, **CD 1**, … It uses `panels::header::scope_choice`, reads the projection behind the breadcrumb's CD menu and Next CD (`Browser::disc_choices`), and opens routes through `open_breadcrumb`, so history, reveal and shelf origin are unchanged. A vertical list was tried in the column and rejected: it read as loose text rather than one control, and it pushed the CDs below a short page.
-- From 720 logical pixels the identity is a column beside the tracks (`table::release_list::side_width`). The artwork fills the column and yields to the measured text, actions and CDs on a short page (`side_art`). Narrower pages keep the stacked introduction.
+- The browser measures the release title and track-list width in its allocated pane (`table::release_list::side_width`). The artwork fills the column and yields to the measured text, actions and CDs on a short page (`side_art`). Narrower pages keep the stacked introduction.
 - A CD names itself in the extent line, not on a line of its own, so the identity has the same height in every scope and the artwork never jumps.
 - Compilation rows use an artist column from a 520-pixel list and two lines below it. Rows are 36 pixels; CD dividers are 48 with space above instead of a rule.
 

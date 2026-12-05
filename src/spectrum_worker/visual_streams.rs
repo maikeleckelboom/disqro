@@ -1,8 +1,6 @@
 use super::{History, Transforms, measured};
 use crate::{
-    capture::BLOCK,
-    diagnostics, spectral_history as spectral,
-    spectrum::{Speed, Stereo},
+    capture::BLOCK, diagnostics, spectral_history as spectral, spectrum::Speed,
     stereo_field as field,
 };
 use async_channel::Sender;
@@ -19,7 +17,6 @@ pub enum Request {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Delivery {
     pub speed: Speed,
-    pub statistics: bool,
     pub field_side: usize,
 }
 pub enum Payload {
@@ -196,7 +193,6 @@ impl Streams {
             self.reset();
             return;
         }
-        let mut stereo = None;
         for g in self.groups.values_mut() {
             let Some(state) = g.state.as_ref() else {
                 continue;
@@ -206,7 +202,6 @@ impl Streams {
                 Analysis::Field(f) => (h.end, f.settled),
             };
             let mut frames = Vec::<(usize, Arc<VisualFrame>)>::new();
-            let statistics = g.clients.iter().any(|c| c.delivery.statistics);
             for c in &mut g.clients {
                 if !tick.is_multiple_of(60 / u64::from(c.delivery.speed.hz()))
                     || (c.sent && (c.last_end == Some(end) || (settled && c.settled)))
@@ -223,16 +218,7 @@ impl Streams {
                 } else {
                     let data = match state {
                         Analysis::Spectral(_, ring) => Payload::Spectral(ring.clone()),
-                        Analysis::Field(f) => {
-                            let stats = if statistics {
-                                *stereo.get_or_insert_with(|| {
-                                    Stereo::measure(h.tail(h.valid.min((h.rate / 20) as usize)))
-                                })
-                            } else {
-                                Stereo::default()
-                            };
-                            Payload::Field(f.reading(stats, side))
-                        }
+                        Analysis::Field(f) => Payload::Field(f.reading(side)),
                     };
                     let frame = Arc::new(VisualFrame {
                         published: std::time::Instant::now(),

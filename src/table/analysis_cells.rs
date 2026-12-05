@@ -266,7 +266,7 @@ impl MusicTable {
         let state = self.analysis_state(row, cx);
         let label = self.analysis_label(row, cx);
         let muted = div()
-            .text_size(px(crate::theme::size::TEXT_SMALL))
+            .text_size(px(crate::theme::size::text_small()))
             .text_color(m.text_faint);
         let Some(key) = self.track_analysis_key(row) else {
             let interests = self.preview_interests(row, t, cx);
@@ -360,7 +360,7 @@ impl MusicTable {
                     .justify_center()
                     .h(px(26.))
                     .px(px(4.))
-                    .text_size(px(crate::theme::size::TEXT_SMALL))
+                    .text_size(px(crate::theme::size::text_small()))
                     .cursor_pointer()
                     .rounded(px(3.))
                     .border_1()
@@ -533,18 +533,18 @@ impl Render for Inspector {
             .p(px(size::INSET))
             .gap(px(size::GAP))
             .bg(m.overlay)
-            .rounded(px(size::RADIUS))
+            .rounded(px(size::radius()))
             .border_1()
             .border_color(m.control_line)
             .text_color(m.text_muted)
-            .text_size(px(size::TEXT_SMALL))
+            .text_size(px(size::text_small()))
             .child(
                 v_flex()
                     .gap(px(2.))
                     .child(
                         div()
                             .truncate()
-                            .text_size(px(size::TEXT))
+                            .text_size(px(size::text()))
                             .text_color(m.text)
                             .font_weight(FontWeight::MEDIUM)
                             .child(self.title.clone()),

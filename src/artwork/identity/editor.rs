@@ -229,7 +229,7 @@ impl Render for Editor {
                     .when(importing, |row| {
                         row.child(
                             div()
-                                .text_size(px(crate::theme::size::TEXT_SMALL))
+                                .text_size(px(crate::theme::size::text_small()))
                                 .text_color(m.text_muted)
                                 .child("Preparing image…"),
                         )
@@ -238,7 +238,7 @@ impl Render for Editor {
         };
         v_flex()
             .gap(px(16.))
-            .text_size(px(crate::theme::size::TEXT))
+            .text_size(px(crate::theme::size::text()))
             .child(
                 h_flex().gap(px(16.)).items_center().child(preview).child(
                     v_flex()
@@ -254,7 +254,7 @@ impl Render for Editor {
                         )
                         .child(
                             div()
-                                .text_size(px(crate::theme::size::TEXT_SMALL))
+                                .text_size(px(crate::theme::size::text_small()))
                                 .text_color(m.text_muted)
                                 .child(self.describe(&identity, cx)),
                         ),

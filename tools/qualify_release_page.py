@@ -169,7 +169,7 @@ def long_credits(exe, profile, root, albums, output):
         sheet.write_text(cue.replace('PERFORMER "Various Artists"', f'PERFORMER "{credit}"', 1))
     current = dict(location=dict(Album=dict(root=root, id=album, title=title)))
     cfg = settings(current, {})
-    cfg["layout"]["center"]["info"]["stack"]["sizes"] = [900, 294]
+    cfg["layout"]["center"]["info"]["stack"]["sizes"] = [680, 294]
     app = launch(exe, profile, cfg)
     try:
         hwnd = wait_for(app)
@@ -178,6 +178,7 @@ def long_credits(exe, profile, root, albums, output):
         wait_for(app, "Artwork of " + title)
         grid, = control_rects(hwnd, ["Track list"])
         heading, play, add = control_rects(hwnd, [title, "Play CD", "Add to Playlist"], min_y=grid[1])
+        # The 294 px functional pane has 4 px table insets on each side.
         assert abs(grid[2] * 96 / dpi - 286) <= 1, grid
         rows = [r for r in named_controls(hwnd) if r["kind"] == "DataItem"]
         assert rows and heading[1] >= grid[1] and heading[1] + heading[3] <= play[1], (heading, play)
@@ -215,6 +216,30 @@ def journey(exe, test_exe, output):
         hwnd = wait_for(app)
         dpi = resize(hwnd, 1240, 670)
         wait_for(app, "Remove from Favorites")
+        def representation(value):
+            click(app, "View · Release layout")
+            click(app, value)
+
+        def beside():
+            art = control_rects(hwnd, ["Artwork of Live Set"])[0]
+            rows = [r for r in named_controls(hwnd) if r["kind"] == "DataItem" and r["name"]]
+            return bool(rows and rows[0]["x"] >= art[0] + art[2])
+
+        representation("Single column")
+        until(lambda: not beside(), message="stacked release preference")
+        capture(hwnd, output / "single-column.png")
+        representation("Two columns")
+        until(beside, message="two columns restored")
+        resize(hwnd, 820, 670)
+        until(lambda: not beside(), message="columns yield to the neighboring pane")
+        resize(hwnd, 1240, 670)
+        until(beside, message="preferred columns return after growing")
+        artist = next(r for r in named_controls(hwnd) if r["kind"] == "Hyperlink" and r["name"].startswith("Open artist "))
+        control_rects(hwnd, [artist["name"]], focus=True)
+        press(hwnd, 0x0D)
+        wait_for(app, "Locations for " + artist["name"].removeprefix("Open artist "))
+        history(hwnd, screen_point(hwnd, .66, .64))
+        wait_for(app, "Artwork of Live Set")
         toolbar, art, add, heart = control_rects(
             hwnd, ["Location", "Artwork of Live Set", "Add to Playlist", "Remove from Favorites"])
         play = control_rects(hwnd, ["Play"], min_y=add[1])[0]
@@ -290,10 +315,15 @@ def journey(exe, test_exe, output):
     assert len(queue) == 21 and queue[0]["track"]["title"] == "Disc lead-in", queue
     app = launch(exe, profile)
     try:
-        hwnd, _ = wait_for(app, visible_row)
+        # Playback status in a CD divider can change across a restart.
+        hwnd, _ = wait_for(app, "Artwork of Live Set")
+        identity = visible_row.split(" · Now playing")[0].split(" · Paused")[0]
+        until(lambda: any(c["kind"] == "DataItem" and c["name"].startswith(identity)
+                          for c in named_controls(hwnd)), message="restored release row")
         assert "Artwork of Live Set" in {c["name"] for c in named_controls(hwnd)}
     finally:
         close(app)
+    assert browser_states(workspace)[1]["prefs"]["release_layout"] == "two"
     restored = browser_states(workspace)[1]["current"]["bookmark"]["viewport"]
     assert restored["anchor"] == saved["anchor"], (restored, saved)
     assert abs(restored["within_row"] - saved["within_row"]) < 1, (restored, saved)

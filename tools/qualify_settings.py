@@ -10,7 +10,10 @@ run creates.
     python tools/qualify_settings.py <dekzer.exe> <test.exe> <output>
 """
 import argparse
+import ctypes
 import json
+import os
+import subprocess
 import sys
 import time
 import traceback
@@ -56,10 +59,18 @@ def wait(check, timeout=6.0):
 
 
 def type_text(hwnd, text):
-    import ctypes
     for char in text:
         ctypes.windll.user32.SendMessageW(hwnd, 0x0102, ord(char), 1)  # WM_CHAR
         time.sleep(0.03)
+
+
+def windows_effects():
+    script = (
+        "$u = [Windows.UI.ViewManagement.UISettings,Windows.UI.ViewManagement,ContentType=WindowsRuntime]::new(); "
+        "$a = [Windows.UI.ViewManagement.AccessibilitySettings,Windows.UI.ViewManagement,ContentType=WindowsRuntime]::new(); "
+        "$u.AdvancedEffectsEnabled -and -not $a.HighContrast"
+    )
+    return subprocess.check_output(["powershell", "-NoProfile", "-Command", script], text=True).strip() == "True"
 
 
 def saved(profile):
@@ -92,7 +103,59 @@ def journey(exe, test_exe, output):
         notes["controls"] = sorted({f'{c["kind"]}:{c["name"]}' for c in named_controls(hwnd)})
         capture(hwnd, output / "settings-appearance.png")
 
-        # Density from its dropdown applies at once and is saved.
+        # Bring each group into view through the same search a listener uses.
+        def search(term):
+            field = next(c for c in named_controls(hwnd) if c["kind"] == "Edit")
+            click_control(hwnd, middle(field))
+            modified_key(hwnd, 0x11, 0x41)
+            type_text(hwnd, term)
+            time.sleep(0.35)
+
+        def choose(prefix, value):
+            current = wait(lambda: next((c for c in named_controls(hwnd)
+                                         if c["name"].startswith(prefix + ": ")), None))
+            assert current, prefix
+            click_control(hwnd, middle(current))
+            click(hwnd, value, "MenuItem")
+            assert wait(lambda: control(hwnd, f"{prefix}: {value}")), (prefix, value)
+
+        search("Backdrop")
+        build = sys.getwindowsversion().build
+        system_effects = windows_effects()
+        notes["windows_build"] = build
+        notes["windows_effects"] = system_effects
+        notes["native_materials"] = {}
+        for label, key in [("Transparent", "transparent"), ("Desktop Acrylic", "acrylic"),
+                           ("Mica", "mica"), ("Mica Alt", "mica_alt"), ("Solid", "solid")]:
+            choose("Backdrop", label)
+            checks[f"{label} requested"] = bool(wait(
+                lambda: saved(profile).get("appearance", {}).get("backdrop") == key))
+            checks[f"Playback during {label}"] = playing(hwnd)
+            if build >= 22621:
+                value = ctypes.c_int()
+                status = ctypes.windll.dwmapi.DwmGetWindowAttribute(
+                    W.HWND(hwnd), 38, ctypes.byref(value), ctypes.sizeof(value))
+                notes["native_materials"][key] = value.value
+                expected = {"acrylic": 3, "mica": 2, "mica_alt": 4}.get(key, 0) if system_effects else 0
+                checks[f"{label} Windows material"] = status == 0 and expected == value.value
+            if key in ("acrylic", "transparent"):
+                click(hwnd, BACK, "Button")
+                wait(lambda: control(hwnd, "Workspace panels"))
+                capture(hwnd, output / f"workspace-{key}.png")
+                modified_key(hwnd, 0x11, 0xBC)
+                wait(lambda: control(hwnd, BACK, "Button"))
+                search("Backdrop")
+
+        search("Theme")
+        choose("Theme", "Porcelain")
+        click(hwnd, BACK, "Button")
+        wait(lambda: control(hwnd, "Workspace panels"))
+        capture(hwnd, output / "porcelain.png")
+        modified_key(hwnd, 0x11, 0xBC)
+        wait(lambda: control(hwnd, BACK, "Button"))
+        search("Theme")
+        choose("Theme", "Graphite")
+        search("Density")
         for density in ["Compact", "Comfortable", "Standard"]:
             current = next((c for c in named_controls(hwnd) if c["name"].startswith("Density: ")), None)
             if not current:
@@ -107,6 +170,10 @@ def journey(exe, test_exe, output):
                 capture(hwnd, output / f"settings-{density.lower()}.png")
                 checks[f"Density {density} saved"] = bool(wait(
                     lambda: saved(profile).get("appearance", {}).get("density") == density.lower(), 4))
+
+        click_control(hwnd, middle(next(c for c in named_controls(hwnd) if c["kind"] == "Edit")))
+        press(hwnd, 0x1B)
+        time.sleep(0.4)
 
         # Every page.
         for page in PAGES[1:]:
@@ -168,6 +235,31 @@ def journey(exe, test_exe, output):
         close(process)
     final = saved(profile)
     checks["The workspace saves Standard density"] = final.get("appearance", {}).get("density") == "standard"
+    # Exercise the opaque renderer on the same saved profile without changing
+    # the user's Windows accessibility or transparency settings.
+    final["appearance"]["backdrop"] = "mica"
+    (profile / "workspace-v1.json").write_text(json.dumps(final), encoding="utf-8")
+    fallback = subprocess.Popen([exe, "--qualify-silent"], env=dict(
+        os.environ, DEKZER_PROFILE_DIR=str(profile), GPUI_DISABLE_DIRECT_COMPOSITION="1"))
+    try:
+        hwnd = wait_for(fallback)
+        modified_key(hwnd, 0x11, 0xBC)
+        wait(lambda: control(hwnd, BACK, "Button"))
+        search("Backdrop")
+        checks["Opaque fallback retains Mica"] = bool(wait(lambda: control(hwnd, "Backdrop: Mica")))
+        # Kit indexes a preference's displayed description alongside its title.
+        search("Solid is active")
+        checks["Settings explains fallback"] = bool(wait(
+            lambda: control(hwnd, "Backdrop: Mica") and not control(hwnd, "Density: Standard")))
+        capture(hwnd, output / "opaque-fallback.png")
+        if build >= 22621:
+            value = ctypes.c_int()
+            status = ctypes.windll.dwmapi.DwmGetWindowAttribute(
+                W.HWND(hwnd), 38, ctypes.byref(value), ctypes.sizeof(value))
+            checks["Opaque renderer clears the DWM material"] = status == 0 and value.value == 0
+    finally:
+        close(fallback)
+    checks["Requested material survives fallback"] = saved(profile)["appearance"]["backdrop"] == "mica"
     result = dict(checks=checks, notes=notes, passed=all(checks.values()))
     (output / "result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     return result

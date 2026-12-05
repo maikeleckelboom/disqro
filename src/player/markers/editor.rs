@@ -390,7 +390,7 @@ impl Render for Form {
             div()
                 .w(px(44.))
                 .flex_shrink_0()
-                .text_size(px(size::LABEL))
+                .text_size(px(size::label()))
                 .text_color(m.text_muted)
                 .child(text)
         };
@@ -463,9 +463,9 @@ impl Render for Form {
                 v.child(
                     div()
                         .pl(px(44. + size::GAP))
-                        .text_size(px(size::LABEL))
+                        .text_size(px(size::label()))
                         .text_color(m.text_muted)
-                        .font_features(crate::theme::tabular())
+                        .font_features(crate::theme::number_features())
                         .child(text),
                 )
             })
@@ -506,7 +506,7 @@ impl Render for Form {
                     )
                     .child(
                         div()
-                            .text_size(px(size::LABEL))
+                            .text_size(px(size::label()))
                             .text_color(m.text_muted)
                             .child("Exact source frame"),
                     ),
@@ -527,7 +527,7 @@ impl Render for Form {
                         .id("cue-edit-feedback")
                         .role(Role::Status)
                         .aria_label(message.clone())
-                        .text_size(px(size::TEXT_SMALL))
+                        .text_size(px(size::text_small()))
                         .text_color(m.warning)
                         .child(message),
                 )
@@ -563,7 +563,7 @@ impl Render for Form {
                     .child(
                         div()
                             .flex_shrink_0()
-                            .text_size(px(size::TEXT_SMALL))
+                            .text_size(px(size::text_small()))
                             .font_weight(FontWeight::MEDIUM)
                             .child("Edit cue point"),
                     )
@@ -572,7 +572,7 @@ impl Render for Form {
                             .flex_1()
                             .min_w_0()
                             .truncate()
-                            .text_size(px(size::LABEL))
+                            .text_size(px(size::label()))
                             .text_color(m.text_muted)
                             .child(self.segment.track.title.clone()),
                     ),

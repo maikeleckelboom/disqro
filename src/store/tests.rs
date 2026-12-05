@@ -339,6 +339,16 @@ fn removing_a_collection_keeps_personal_tracks_and_rejoins_them() {
     let rows = all(&s, Scope::Library(Some(r)));
     let three = chapter(&rows, "a.cue", 3).id;
     s.set_rating(&[three], 5).unwrap();
+    s.rename_root(r, "  Archive  ").unwrap();
+    let renamed = &s.roots().unwrap()[0];
+    assert_eq!(
+        (renamed.id, &renamed.path, renamed.name.as_str()),
+        (r, &root, "Archive")
+    );
+    assert_eq!(
+        chapter(&all(&s, Scope::Library(Some(r))), "a.cue", 3).id,
+        three
+    );
 
     s.remove_root(r).unwrap();
     assert!(s.roots().unwrap().is_empty());

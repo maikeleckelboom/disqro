@@ -52,6 +52,19 @@ pub(super) fn duration_label(seconds: f64) -> String {
     }
 }
 
+pub(super) fn scale_label(seconds: f64) -> String {
+    if seconds >= 60. {
+        let whole = seconds.round() as u64;
+        format!("{}:{:02}", whole / 60, whole % 60)
+    } else if seconds >= 1. {
+        format!("{seconds:.2} s")
+    } else if seconds >= 0.010 {
+        format!("{:.0} ms", seconds * 1000.)
+    } else {
+        format!("{:.2} ms", seconds * 1000.)
+    }
+}
+
 impl Waveform {
     pub(super) fn cancel_zoom(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.zoom_editor.take().is_none() {
@@ -153,6 +166,7 @@ impl Waveform {
                     panel.edit_zoom(w, cx);
                 }
             }))
+            .font_features(crate::theme::number_features())
             .child(title);
         #[cfg(all(windows, feature = "qualification"))]
         let control = {

@@ -26,7 +26,7 @@ pub(crate) static TYPE: PanelType = PanelType {
     title: "Cue Points",
     instances: Instances::Single,
     home: Home::Trailing,
-    minimum_content: size(244., 156.),
+    minimum_content: |_| size(244., 156.),
     build: |services, record, _, cx| {
         Rc::new(cx.new(|cx| CuePoints::new(&services.player, record.state(), cx)))
     },
@@ -248,9 +248,9 @@ fn numeral(entry: &Entry, m: &Materials) -> Div {
                 .color
                 .map_or(m.text_faint, |c| mix(rgb(c).into(), m.text, 0.15)),
         )
-        .text_size(px(size::TEXT_SMALL))
+        .text_size(px(size::text_small()))
         .font_weight(FontWeight::SEMIBOLD)
-        .font_features(crate::theme::tabular())
+        .font_features(crate::theme::number_features())
         .child(text)
 }
 
@@ -588,14 +588,14 @@ impl Shown<'_> {
                 let n = SharedString::from(n.to_string());
                 f32::from(crate::theme::label_width_weighted(
                     n,
-                    px(size::TEXT_SMALL),
+                    px(size::text_small()),
                     FontWeight::SEMIBOLD,
                     self.window,
                 )) + NUMERAL_GAP
             });
             cut_short(
                 &entry.name,
-                size::TEXT_SMALL,
+                size::text_small(),
                 FontWeight::MEDIUM,
                 width - 2. * PAD_INSET - 2. - number,
                 self.window,
@@ -620,7 +620,7 @@ impl Shown<'_> {
                                 .flex_1()
                                 .min_w_0()
                                 .truncate()
-                                .text_size(px(size::TEXT_SMALL))
+                                .text_size(px(size::text_small()))
                                 .font_weight(FontWeight::MEDIUM)
                                 .when(entry.status == Status::Adding, |name| {
                                     name.text_color(m.text_muted)
@@ -632,8 +632,8 @@ impl Shown<'_> {
             .child(
                 h_flex()
                     .w_full()
-                    .text_size(px(size::LABEL))
-                    .font_features(crate::theme::tabular())
+                    .text_size(px(size::label()))
+                    .font_features(crate::theme::number_features())
                     .child(
                         div()
                             .text_color(m.text_muted)
@@ -671,7 +671,7 @@ impl Shown<'_> {
                 PAD_HEIGHT
             }))
             .p_0()
-            .rounded(px(size::RADIUS))
+            .rounded(px(size::radius()))
             .border_1()
             .border_color(border)
             .when(lit, |b| b.bg(mix(m.canvas, tint, 0.27)))
@@ -722,7 +722,7 @@ impl Shown<'_> {
                 } else {
                     PAD_HEIGHT
                 }))
-                .rounded(px(size::RADIUS))
+                .rounded(px(size::radius()))
                 .border_1()
                 .border_color(m.line)
                 .icon(IconName::Plus)
@@ -764,18 +764,18 @@ impl Shown<'_> {
             - ROW_CHROME
             - f32::from(crate::theme::label_width(
                 time.clone(),
-                px(size::TEXT_SMALL),
+                px(size::text_small()),
                 self.window,
             ));
         let title = SharedString::from(segment.track.title.clone());
         let truncated = cut_short(
             &entry.name,
-            size::TEXT,
+            size::text(),
             FontWeight::NORMAL,
             room,
             self.window,
         ) || (self.full
-            && cut_short(&title, size::LABEL, FontWeight::NORMAL, room, self.window));
+            && cut_short(&title, size::label(), FontWeight::NORMAL, room, self.window));
         let content = h_flex()
             .w_full()
             .min_w_0()
@@ -794,7 +794,7 @@ impl Shown<'_> {
                         div()
                             .w_full()
                             .truncate()
-                            .text_size(px(size::TEXT))
+                            .text_size(px(size::text()))
                             .when(!entry.authored, |name| name.text_color(m.text_muted))
                             .child(entry.name.clone()),
                     )
@@ -803,7 +803,7 @@ impl Shown<'_> {
                             div()
                                 .w_full()
                                 .truncate()
-                                .text_size(px(size::LABEL))
+                                .text_size(px(size::label()))
                                 .text_color(m.text_muted)
                                 .child(title.clone()),
                         )
@@ -812,9 +812,9 @@ impl Shown<'_> {
             .child(
                 div()
                     .flex_shrink_0()
-                    .text_size(px(size::TEXT_SMALL))
+                    .text_size(px(size::text_small()))
                     .text_color(m.text_muted)
-                    .font_features(crate::theme::tabular())
+                    .font_features(crate::theme::number_features())
                     .child(time),
             );
         let tooltip = if Self::exceptional(entry) {
@@ -930,7 +930,7 @@ impl Render for CuePoints {
             div()
                 .px(px(size::INSET))
                 .py_2()
-                .text_size(px(size::TEXT_SMALL))
+                .text_size(px(size::text_small()))
                 .text_color(m.text_muted)
                 .child(message)
         };
@@ -1051,7 +1051,7 @@ impl Render for CuePoints {
                     .pr(px(size::INSET - 6.))
                     .h(px(STATUS_HEIGHT))
                     .justify_between()
-                    .text_size(px(size::LABEL))
+                    .text_size(px(size::label()))
                     .text_color(m.text_muted)
                     .border_b_1()
                     .border_color(m.line)
@@ -1208,7 +1208,7 @@ impl Render for CuePoints {
                         .aria_label(format!("Bank {label} of {banks}"))
                         .justify_center()
                         .min_w(px(52.))
-                        .text_size(px(size::LABEL))
+                        .text_size(px(size::label()))
                         .text_color(m.text_muted)
                         .child(format!("Bank {label}")),
                 )
@@ -1236,7 +1236,7 @@ impl Render for CuePoints {
                     d.child(
                         div()
                             .pt_2()
-                            .text_size(px(size::TEXT_SMALL))
+                            .text_size(px(size::text_small()))
                             .text_color(m.text_muted)
                             .child(hint),
                     )

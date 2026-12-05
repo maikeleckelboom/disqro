@@ -21,7 +21,7 @@ pub static TYPE: PanelType = PanelType {
     title: "Artwork",
     instances: Instances::Multiple,
     home: Home::Trailing,
-    minimum_content: size(200., 160.),
+    minimum_content: |_| size(200., 160.),
     build: |services, record, window, cx| {
         Rc::new(cx.new(|cx| ArtworkPanel::new(services, record.state(), window, cx)))
     },

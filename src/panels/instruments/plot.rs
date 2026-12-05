@@ -1,9 +1,8 @@
 use super::{Config, field, spec};
 use crate::{
     diagnostics,
-    spectrum::Stereo,
     spectrum_worker::{Payload, VisualFrame},
-    theme::{Materials, materials},
+    theme::materials,
 };
 use gpui_kit::{
     component::{h_flex, v_flex},
@@ -49,10 +48,8 @@ impl Plot {
     }
 }
 mod waterfall;
-/// Silence: the panel's surface, so a plot continues it.
-const PAPER: [u8; 3] = crate::theme::code(crate::theme::DARK_CANVAS);
 const EMBER: [[u8; 3]; 6] = [
-    PAPER,
+    [0; 3],
     [37, 45, 70],
     [81, 63, 99],
     [154, 79, 96],
@@ -60,7 +57,7 @@ const EMBER: [[u8; 3]; 6] = [
     [255, 229, 168],
 ];
 const MARINE: [[u8; 3]; 6] = [
-    PAPER,
+    [0; 3],
     [29, 49, 68],
     [35, 81, 103],
     [42, 125, 138],
@@ -100,6 +97,20 @@ fn bgra([r, g, b]: [u8; 3]) -> [u8; 4] {
     [b, g, r, 255]
 }
 
+// The first palette interval fades measured energy into the host surface.
+fn ramp_pixel(stops: &[[u8; 3]; 6], t: f32) -> [u8; 4] {
+    if t < 0.2 {
+        let [b, g, r, _] = bgra(stops[1]);
+        [b, g, r, (t.clamp(0., 0.2) * 1275.).round() as u8]
+    } else {
+        bgra(ramp(stops, t))
+    }
+}
+fn ramp_color(stops: &[[u8; 3]; 6], t: f32) -> Hsla {
+    let [b, g, r, a] = ramp_pixel(stops, t);
+    color([r, g, b]).opacity(f32::from(a) / 255.)
+}
+
 struct FieldImage {
     frame: Arc<VisualFrame>,
     bands: Vec<Arc<RenderImage>>,
@@ -108,24 +119,14 @@ struct FieldImage {
 fn field_palette() -> &'static [[u8; 4]; 256] {
     static PALETTE: std::sync::LazyLock<[[u8; 4]; 256]> = std::sync::LazyLock::new(|| {
         let stops = [
-            PAPER,
+            [0; 3],
             [35, 75, 93],
             [53, 132, 153],
             [96, 183, 198],
             [166, 222, 227],
             [229, 245, 246],
         ];
-        std::array::from_fn(|i| {
-            // Let the guide show through the weakest samples. This linear
-            // blend over PAPER exactly reconstructs the first palette interval.
-            if i < 51 {
-                let mut entry = bgra(stops[1]);
-                entry[3] = (i * 5) as u8;
-                entry
-            } else {
-                bgra(ramp(&stops, i as f32 / 255.))
-            }
-        })
+        std::array::from_fn(|i| ramp_pixel(&stops, i as f32 / 255.))
     });
     &PALETTE
 }
@@ -138,6 +139,7 @@ struct Cache {
     paint_key: Option<(u64, u64, spec::Palette, spec::Floor, spec::Ceiling, usize)>,
     field: Option<FieldImage>,
     guide: Option<field_geometry::Guide>,
+    label_style: Option<(Font, Hsla)>,
     labels: HashMap<&'static str, ShapedLine>,
     luts: Option<[[u8; 4]; 256]>,
 }
@@ -170,6 +172,11 @@ impl Cache {
         w: &mut Window,
         cx: &mut App,
     ) {
+        let style = (w.text_style().font(), materials(cx).text_muted);
+        if self.label_style.as_ref() != Some(&style) {
+            self.labels.clear();
+            self.label_style = Some(style);
+        }
         let line = self.labels.entry(text).or_insert_with(|| {
             w.text_system().shape_line(
                 text.into(),
@@ -214,7 +221,7 @@ impl Cache {
                 let _ = w.drop_image(im);
             }
             self.luts = Some(std::array::from_fn(|i| {
-                bgra(ramp(palette(s.palette), normalized(s, i as u8)))
+                ramp_pixel(palette(s.palette), normalized(s, i as u8))
             }));
             self.paint_key = Some(key);
         }
@@ -479,60 +486,6 @@ fn field_plot(
     cache.label(labels[2], a.left() - px(4.), c.y, 1., w, cx);
     cache.label(labels[3], a.right() + px(4.), c.y, 0., w, cx);
 }
-fn ratio(a: f64, b: f64) -> String {
-    match (a > 0., b > 0.) {
-        (false, false) => "—".into(),
-        (false, true) => "−∞ dB".into(),
-        (true, false) => "+∞ dB".into(),
-        (true, true) => format!("{:+.1} dB", 10. * (a / b).log10()),
-    }
-}
-fn readouts(st: Stereo, m: Materials) -> impl IntoElement {
-    let [l, r, mid, side] = st.energy;
-    let balance = if l + r == 0. {
-        "—".into()
-    } else {
-        let v = (r - l) / (l + r);
-        if v.abs() < 0.005 {
-            "Center".into()
-        } else {
-            format!("{} {:.0}%", if v < 0. { "L" } else { "R" }, v.abs() * 100.)
-        }
-    };
-    let values = [
-        (
-            "Corr",
-            st.correlation
-                .map_or_else(|| "—".into(), |v| format!("{v:+.2}")),
-        ),
-        (
-            "Mono",
-            st.mono_retained()
-                .map_or_else(|| "—".into(), |v| format!("{:.0}%", v * 100.)),
-        ),
-        ("Balance", balance),
-        ("S/M", ratio(side, mid)),
-    ];
-    h_flex()
-        .flex_wrap()
-        .px(px(9.))
-        .py(px(3.))
-        .gap_x(px(12.))
-        .children(values.into_iter().map(|(label, v)| {
-            h_flex()
-                .gap(px(4.))
-                .child(div().text_color(m.text_muted).child(label))
-                .child(
-                    div()
-                        .text_color(if label == "Corr" && st.opposed() {
-                            m.warning
-                        } else {
-                            m.text
-                        })
-                        .child(v),
-                )
-        }))
-}
 impl Render for Plot {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let m = *materials(cx);
@@ -540,46 +493,6 @@ impl Render for Plot {
         let cache = self.cache.clone();
         let config = self.config;
         let boundary = self.boundary;
-        let info = match config {
-            Config::Spectral(s) => format!(
-                "{} FFT  ·  {} s",
-                s.analysis
-                    .resolution
-                    .len(frame.as_ref().map_or(48000, |f| f.rate)),
-                s.span.seconds()
-            ),
-            Config::Field(s) => format!(
-                "{}  ·  {} half-life",
-                s.analysis.gain.label(),
-                s.analysis.persistence.label()
-            ),
-        };
-        let status = if self.failed {
-            "Analysis unavailable".to_owned()
-        } else if frame.is_none() {
-            "Awaiting audio".to_owned()
-        } else {
-            info
-        };
-        let stats = if let Config::Field(s) = config
-            && s.statistics
-        {
-            Some(readouts(
-                frame
-                    .as_ref()
-                    .and_then(|f| {
-                        if let Payload::Field(r) = &f.data {
-                            Some(r.stereo)
-                        } else {
-                            None
-                        }
-                    })
-                    .unwrap_or_default(),
-                m,
-            ))
-        } else {
-            None
-        };
         let plot_entity = cx.weak_entity();
         let field_side = self.field_side.clone();
         let plot = canvas(
@@ -596,7 +509,6 @@ impl Render for Plot {
                 if let Some(d) = diagnostics::get() {
                     d.visual_paints.fetch_add(1, Relaxed);
                 }
-                w.paint_quad(fill(b, color(PAPER)));
                 let mut cache = cache.borrow_mut();
                 if let Some(d) = diagnostics::get()
                     && let Some(f) = &frame
@@ -621,34 +533,35 @@ impl Render for Plot {
         .w_full()
         .flex_1()
         .min_h_0();
-        let footer = h_flex()
-            .h(px(22.))
-            .px(px(9.))
-            .gap(px(5.))
-            .text_color(m.text_muted)
-            .child(div().min_w_0().flex_1().truncate().child(status));
-        let footer = match config {
-            Config::Spectral(s) if s.view == spec::View::Waterfall => footer.child(format!(
-                "Height  {:.0} to {:.0} dBFS",
-                s.floor.db(),
-                s.ceiling.db()
-            )),
-            Config::Spectral(s) => footer
+        let legend = if let Config::Spectral(s) = config {
+            let bar = h_flex()
+                .gap(px(4.))
+                .items_center()
+                .text_color(m.text_muted)
                 .child(format!("{:.0}", s.floor.db()))
-                .child(h_flex().children((0..16).map(|i| {
-                    div()
-                        .w(px(3.))
-                        .h(px(4.))
-                        .bg(color(ramp(palette(s.palette), i as f32 / 15.)))
-                })))
-                .child(format!("{:.0} dBFS", s.ceiling.db())),
-            Config::Field(_) => footer,
+                .when(s.view != spec::View::Waterfall, |bar| {
+                    bar.child(h_flex().children((0..16).map(|i| {
+                        div()
+                            .w(px(3.))
+                            .h(px(4.))
+                            .bg(ramp_color(palette(s.palette), i as f32 / 15.))
+                    })))
+                })
+                .child(format!("{:.0} dBFS", s.ceiling.db()));
+            Some(bar)
+        } else {
+            None
         };
         v_flex()
             .size_full()
+            .relative()
             .text_size(px(10.5))
             .child(plot)
-            .children(stats)
-            .child(footer.flex_shrink_0())
+            .when_some(legend, |p, l| {
+                p.child(div().absolute().right(px(8.)).top(px(2.)).child(l))
+            })
+            .when(self.failed, |p| {
+                p.child(div().text_color(m.text_muted).child("Analysis unavailable"))
+            })
     }
 }

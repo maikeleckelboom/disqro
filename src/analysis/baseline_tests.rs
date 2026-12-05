@@ -81,6 +81,9 @@ fn timeline_waveform_baseline() {
                 f64::from(segment.source.rate) * 8.,
             ),
             background: [0; 3],
+            light: false,
+            intensity: 1.,
+            translucent: false,
         };
         let detail = if measure_detail {
             crate::waveform_detail::Key::geometry(

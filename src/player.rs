@@ -807,9 +807,9 @@ impl Render for Player {
                 .size(px(art_size))
                 .flex_shrink_0()
                 .overflow_hidden()
-                .rounded(px(crate::theme::size::RADIUS))
+                .rounded(px(crate::theme::size::radius()))
                 .child(img(cover.clone()).size_full().object_fit(ObjectFit::Cover)),
-            None => crate::artwork::absent_cover(art_size, crate::theme::size::RADIUS, cx),
+            None => crate::artwork::absent_cover(art_size, crate::theme::size::radius(), cx),
         };
 
         use crate::browser::Destination;
@@ -1164,8 +1164,8 @@ impl Render for Player {
                 .flex_shrink_0()
                 .w(px(CLOCK))
                 .when(!active, |d| d.invisible())
-                .text_size(px(crate::theme::size::TEXT_SMALL))
-                .font_features(crate::theme::tabular())
+                .text_size(px(crate::theme::size::text_small()))
+                .font_features(crate::theme::number_features())
                 .text_color(m.text_faint)
                 .child(time)
         };
@@ -1240,7 +1240,7 @@ impl Render for Player {
                                     .min_w_0()
                                     .mr(px(4.))
                                     .truncate()
-                                    .text_size(px(crate::theme::size::TITLE))
+                                    .text_size(px(crate::theme::size::title()))
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(m.text)
                                     .child(title),
@@ -1251,7 +1251,7 @@ impl Render for Player {
                     .child(
                         div()
                             .truncate()
-                            .text_size(px(crate::theme::size::TEXT_SMALL))
+                            .text_size(px(crate::theme::size::text_small()))
                             .text_color(if s.error.is_some() {
                                 m.danger
                             } else {

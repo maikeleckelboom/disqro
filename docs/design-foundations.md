@@ -4,18 +4,28 @@ Use this specification to scope individual interface missions. The Standard meas
 
 Dekzer's interface draws its measurements and colors from one place, [`src/theme.rs`](../src/theme.rs). `Materials` holds the colors and `install` maps them onto GPUI Kit's theme, so Kit components and Dekzer's own views share one source. The `size` module holds the geometry and type scale. A surface takes its measurements from there instead of choosing its own, so headers, rows and controls line up across panels that sit side by side.
 
+## Appearance and native materials
+
+Graphite is the designed default. Porcelain uses a light neutral canvas, and Follow Windows resolves the system palette live. Accent, surface tint, secondary text, selection, separators, font, numeral widths, text size, corners, density and reduced motion belong to Appearance. The color pickers support custom tints and accents. The palette resolves a contrast floor for interactive text. The waveform keeps its own intensity and playhead color.
+
+Windows supplies Solid, Transparent, Desktop Acrylic, Mica and Mica Alt. Panel, chrome and transport opacity control the application's tint above that material. Windows controls the native material's lighting and blur. A solid fallback preserves the requested choice while the system limits transparency. An appearance preset is a versioned file independent of the dock layout.
+
+A browser remembers its release layout. Automatic measures the title and reserves a readable track column and scrollbar gutter. Single column puts the introduction above the tracks. Two columns returns beside the tracks as soon as both regions fit. The outer divider owns resizing, and each browser owns its musical scroll anchor. A collection alias belongs to its catalog ID. Sidebar order belongs to the saved Library panel.
+
+The upper-left hamburger opens the application menu. Branding belongs to the Windows application icon. The plus button appends a panel in its own tab group. A single browser can use its breadcrumb as its visible identity. In a header with draggable space, the leading part moves the panel and the trailing part of a top-edge header moves the window. Compact analyzer actions share the tab strip. Their plots retain units, axes and spectral level legends.
+
 ## Measurements
 
 Standard is the default density. It is generous enough for long listening sessions, while a dense library still fits.
 
 | Role | Token | Logical px |
 | --- | --- | ---: |
-| Body text: rows, tabs, menus | `TEXT` | 14 |
-| Secondary text: artists, durations, status | `TEXT_SMALL` | 13 |
-| Column headings, section and axis labels | `LABEL` | 12 |
-| Prominent single titles, such as Now Playing | `TITLE` | 16 |
-| Settings page title | `PAGE_TITLE` | 20 |
-| Release title | `RELEASE_TITLE` | Up to 24 |
+| Body text: rows, tabs, menus | `text()` | 14 |
+| Secondary text: artists, durations, status | `text_small()` | 13 |
+| Column headings, section and axis labels | `label()` | 12 |
+| Prominent single titles, such as Now Playing | `title()` | 16 |
+| Settings page title | `page_title()` | 20 |
+| Release title | `release_title()` | Up to 24 |
 | Pane headers, tab strips and panel toolbars; the top row is the caption | `metrics().header` | 40 |
 | Table column headings | `metrics().heading` | 30 |
 | Table, tree, single-line Queue, Files rows and Library destinations | `metrics().row` | 32 |
@@ -26,19 +36,19 @@ Standard is the default density. It is generous enough for long listening sessio
 | Transport bar with the seek slider | `metrics().transport` | 72 |
 | Icons | `ICON`, `ICON_SMALL` | 16, 14 |
 | Content inset, group gap, section gap | `INSET`, `GAP`, `SECTION` | 12, 8, 16 |
-| Controls, rows and selection | `RADIUS` | 6 |
+| Controls, rows and selection | `radius()` | 6 |
 
 The `metrics()` values are the Standard density. Compact and Comfortable change only this vertical rhythm; type, icons, insets and the display scale stay the same. Settings → Appearance chooses the density. [Density table](unified-shell.md#design-tokens-and-density)
 
-Durations, counts, levels and times use tabular figures (`theme::tabular`), so they line up in columns.
+Durations, counts, levels and times use tabular figures by default. The Numerals preference switches these roles to proportional figures through `theme::number_features`.
 
-GPUI Kit sizes its menus, fields and small controls from the window's rem, which `theme::install` sets to 16 px. Kit's menu text is then 14 px, the same `TEXT` as rows and tabs, and its rows are 26 px. Dekzer's own surfaces give their text sizes explicitly, and the window's default text stays `TEXT`.
+At the Standard text size GPUI Kit uses a 16 px rem, 14 px menu text and 26 px menu rows. The Text size preference scales the Kit rem and Dekzer's text roles together.
 
 Analyzer and Waveform panels build their header row from [`panels::header`](../src/panels/header.rs), which fixes its height, inset, summary and detail styles.
 
 ## Shell
 
-There is no title bar. The panes that meet the window's top edge form its top row, and their free header space is the native caption: dragging moves the window, double-clicking maximizes it and Snap layouts open from Maximize. Two corner clusters belong to the shell and lie over the panes. The leading corner holds the application menu (**Dekzer menu**) and the left dock button. The trailing corner holds Library search (Ctrl+K), the right dock button and the caption buttons. The pane under a corner reserves the cluster's width in its header; a tab strip that would then hide tabs moves to a row of its own below the caption. The two dock buttons mirror each other and show their state by the strength of their icon. [Unified shell](unified-shell.md)
+There is no title bar. The panes that meet the window's top edge form its top row. Dragging its caption space moves the window, double-clicking maximizes it and Snap layouts open from Maximize. Movable panels reserve a separate region for panel dragging. Two corner clusters belong to the shell and lie over the panes. The leading corner holds the application menu (**Dekzer menu**) and the left dock button. The trailing corner holds Library search (Ctrl+K), the right dock button and the caption buttons. The pane under a corner reserves the cluster's width in its header; a tab strip that would then hide tabs moves to a row of its own below the caption. The two dock buttons mirror each other and show their state by the strength of their icon. [Unified shell](unified-shell.md)
 
 Settings (Ctrl+,) takes the workspace's place below the top row while the player stays. Back or Escape returns to the workspace as it was, with focus in the pane that held it.
 
@@ -48,7 +58,7 @@ The master output meter sits in the transport bar's master section, beside the v
 
 The workspace has three regions: the leading sidebar, the main area and the trailing sidebar. The layout alone decides which region a panel is in. A panel type's home only chooses where a new instance opens, so any panel, Artwork included, can be moved into the main area, split there or joined with another group, and it stays there. A sidebar button shows or hides only its own sidebar, together with whatever the listener placed in it. Opening a panel in the main area never reveals a sidebar. A sidebar emptied by moving its last panel away closes; showing it again opens the first available panel whose home is on that side. A singleton already placed elsewhere stays there. Alt+Q shows Queue in its current group. A main area emptied the same way offers to open a panel. Layouts saved before the sidebars were docks keep their arrangement: an outer column made only of sidebar panels becomes that sidebar, shown or hidden as it was, and any other column stays in the main area.
 
-Every dock group shows its tab strip, whether it holds one panel or several. Drag a tab to reorder it, to another group, or toward a panel edge to split. Insertion markers and edge previews appear during a panel drag. `Ctrl+\` and `Ctrl+Shift+\` split the focused panel to the right or downward from the keyboard. A tab names its panel, so a panel's own header never repeats that name. It summarizes the panel's settings and holds its controls instead.
+A single panel integrates its identity and controls in the pane header. Groups with several panels show their tabs. Drag a tab to reorder it, to another group, or toward a panel edge to split. Insertion markers and edge previews appear during a panel drag. `Ctrl+\` and `Ctrl+Shift+\` split the focused panel to the right or downward from the keyboard. A tab names its panel, so a panel's own header never repeats that name. The active panel supplies its own controls.
 
 Three kinds of control share one visual language and differ by purpose:
 
@@ -85,18 +95,18 @@ Menu items are text-led. Icons are left out; checkmarks show state. Shortcuts ap
 
 ### Panel sizing
 
-Each panel type declares its operating width and content height. The dock adds the 36 px tab strip once per group. Starting sizes and saved divider positions are preferences. Dragging can give space to a neighbor down to these operating sizes.
+Each panel type declares its operating width and content height. The dock adds one header per group, 40 px at Standard density. The table gives Standard measurements at the default text size. Starting sizes and saved divider positions are preferences. Dragging can give space to a neighbor down to these operating sizes.
 
 | Panel | Minimum width × height including tabs, logical px | Space reserved for |
 | --- | --- | --- |
-| Music Browser | 294 × 178 | Interactive location, Filter, View and menu, with room for an open filter row, heading and recording |
-| Library / Files | 168 × 140 / 160 × 140 | Destination or folder label, icon, disclosure and multiple rows |
-| Queue / Queue History | 176 × 132 | Title and duration in a compact list |
-| Listening History / Listening Statistics | 272 × 276 / 224 × 200 | Wrapped period controls, search or rankings and result content |
-| Spectrogram / Spectrum / Stereo Field | 208 × 164 / 224 × 164 / 176 × 164 | Settings and measurement header above the plot |
-| Cue Points | 244 × 192 | Scope and cue navigation, banks of eight cue pads or chronological rows, and an editor sheet with scrollable fields and a fixed action footer |
-| Artwork | 200 × 196 | Association, artwork menu and image. At widths below 320 logical px the menu also holds Full Window and slideshow. |
-| Waveform | 256 × 144 | Zoom, Follow playback and the waveform lane |
+| Music Browser | 294 × 182 | Interactive location, Filter, View and menu, with room for an open filter row, heading and recording |
+| Library / Files | 168 × 144 / 160 × 144 | Destination or folder label, icon, disclosure and multiple rows |
+| Queue / Queue History | 176 × 136 | Title and duration in a compact list |
+| Listening History / Listening Statistics | 272 × 280 / 224 × 204 | Wrapped period controls, search or rankings and result content |
+| Spectrogram / Spectrum / Stereo Field | 208 × 168 / 224 × 168 / 176 × 168 | Graphical axes and panel settings |
+| Cue Points | 244 × 196 | Scope and cue navigation, banks of eight cue pads or chronological rows, and an editor sheet with scrollable fields and a fixed action footer |
+| Artwork | 200 × 200 | Association, artwork menu and image. At widths below 320 logical px the menu also holds Full Window and slideshow. |
+| Waveform | 256 × 148 | Zoom, Follow playback and the waveform lane |
 
 A group reserves the largest width and height of its visible members, including inactive tabs. A horizontal split adds child widths and takes the tallest child. A vertical split adds heights and takes the widest child. Handles overlay their shared edges. All-hidden groups occupy zero space. A divider keeps the point where the pointer grabbed it. When its nearest neighbor reaches its minimum, further travel can take space from the next visible sibling. Returning to the press position within the same drag restores the starting proportions.
 
@@ -122,7 +132,7 @@ Names and titles end in an ellipsis. Middle truncation is kept for folder paths 
 
 Use `text` for primary labels, `text_muted` for secondary metadata and `text_faint` for column headings, axes and quiet labels. Target at least 4.5:1 for small text. The theme test holds faint text to at least 4.5:1 on the canvas at rest, on the hover tint and on the selection tint.
 
-The surfaces are a deep neutral graphite with small steps between them: `chrome` (#0b0b0d) frames the window and recesses behind tabs, `canvas` (#111113) holds every panel wherever it is placed, `transport` (#0d0d0f) holds the player, and `raised` and `overlay` hold popovers and menus. Hairline `line` rules separate regions only where a surface step is not enough. Waveform Native takes the host's background: the overview draws on `transport` and docked waveforms on `canvas`, and the analyzers' silence is the canvas, so musical content sits on its surface without a plate. An absent cover is a quiet `placeholder` tile with a small disc glyph. Artwork and the musical visualizations supply the color. The play button is a neutral monochrome disc: its prominence comes from contrast, size and its circular form rather than a finish.
+The default surfaces are a deep neutral graphite with small steps between them: `chrome` (#0b0b0d) frames the window and recesses behind tabs, `canvas` (#111113) holds every panel wherever it is placed, `transport` (#0d0d0f) holds the player, and `raised` and `overlay` hold popovers and menus. Hairline `line` rules separate regions only where a surface step is not enough. Waveform Native takes the host's background: the overview draws on `transport` and docked waveforms on `canvas`, and the analyzers' silence is the canvas, so musical content sits on its surface without a plate. An absent cover is a quiet `placeholder` tile with a small disc glyph. Artwork and the musical visualizations supply the color. The play button is a neutral monochrome disc: its prominence comes from contrast, size and its circular form rather than a finish.
 
 ## Browsing direction
 

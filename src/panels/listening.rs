@@ -40,7 +40,7 @@ pub fn bind_keys(cx: &mut App) {
 
 pub static HISTORY: PanelType = PanelType {
     key: "dekzer.listening-history",
-    minimum_content: size(272., 240.),
+    minimum_content: |_| size(272., 240.),
     title: "Listening History",
     instances: super::Instances::Single,
     home: super::Home::Main,
@@ -51,7 +51,7 @@ pub static HISTORY: PanelType = PanelType {
 
 pub static STATISTICS: PanelType = PanelType {
     key: "dekzer.listening-statistics",
-    minimum_content: size(224., 164.),
+    minimum_content: |_| size(224., 164.),
     title: "Listening Statistics",
     instances: super::Instances::Single,
     home: super::Home::Main,
@@ -494,7 +494,7 @@ impl Render for History {
             .size_full()
             .min_w_0()
             .bg(m.canvas)
-            .text_size(px(size::TEXT))
+            .text_size(px(size::text()))
             .child(toolbar)
             .when(self.dates_open, |d| d.child(dates))
             .children(
@@ -918,7 +918,7 @@ impl Render for Stats {
             .size_full()
             .min_w_0()
             .bg(m.canvas)
-            .text_size(px(size::TEXT))
+            .text_size(px(size::text()))
             .child(
                 h_flex()
                     .flex_wrap()

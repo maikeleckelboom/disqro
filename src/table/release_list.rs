@@ -12,14 +12,23 @@ use gpui_kit::component::{scroll::Scrollbar, table::TableEvent, v_virtual_list};
 use std::rc::Rc;
 
 const EMPTY_HEIGHT: f32 = 80.;
-/// A page this wide keeps the release's identity beside its tracks, so the
-/// artwork, actions and CDs stay in view while a long release scrolls.
-pub(crate) const SIDE_FROM: f32 = 720.;
+use crate::collection::ReleaseLayout as Preference;
+const GUTTER: f32 = 12.;
 
-/// The identity column of a page `width` logical pixels wide, or `None`
-/// when the identity leads the tracks instead.
-pub(crate) fn side_width(width: f32) -> Option<f32> {
-    (width >= SIDE_FROM).then(|| (width * 0.28).round().clamp(248., 320.))
+/// Negotiate the identity's share after reserving a readable track row.
+/// A listener who prefers columns accepts a smaller title measure.
+fn side_width(width: f32, preference: Preference, title: f32, scale: f32) -> Option<f32> {
+    if preference == Preference::Single {
+        return None;
+    }
+    let tracks = LISTING_ARTIST_COLUMN * scale + GUTTER;
+    let padding = 2. * crate::theme::size::INSET;
+    let minimum = match preference {
+        Preference::Automatic => (title * 0.68 + padding).clamp(256. * scale, 340. * scale),
+        _ => 224. * scale,
+    };
+    (width >= minimum + tracks)
+        .then(|| (width * 0.29).clamp(minimum, (width - tracks).min(348. * scale).max(minimum)))
 }
 
 /// The smallest artwork the identity column keeps on a short page.
@@ -45,6 +54,10 @@ pub(super) struct ReleaseLayout {
 
 struct Introduction {
     width: Pixels,
+    side: Option<Pixels>,
+    font: Font,
+    scale: f32,
+    density: crate::theme::Density,
     /// The introduction leading the list, or nothing beside a column.
     height: Pixels,
     /// The identity column without its artwork, which takes what remains.
@@ -201,8 +214,35 @@ fn surface_at(
     window: &mut Window,
     cx: &mut Context<Browser>,
 ) -> AnyElement {
-    let side = side_width(f32::from(page.width)).map(px);
-    let width = page.width - side.unwrap_or_default();
+    let delegate = browser.table.read(cx).delegate();
+    let title = delegate
+        .page_discs
+        .first()
+        .map(|d| {
+            d.release
+                .as_ref()
+                .or(browser.membership.as_ref())
+                .map_or(d.title.as_str(), |r| r.title.as_str())
+        })
+        .unwrap_or("");
+    let title = f32::from(crate::theme::label_width_weighted(
+        title.to_owned().into(),
+        px(crate::theme::size::release_title()),
+        FontWeight::SEMIBOLD,
+        window,
+    ));
+    let scale = crate::theme::size::type_scale();
+    let font = window.text_style().font();
+    let density = crate::theme::density();
+    let side = side_width(
+        f32::from(page.width),
+        browser.prefs.release_layout,
+        title,
+        scale,
+    )
+    .map(px);
+    let list_width = page.width - side.unwrap_or_default();
+    let width = (list_width - px(GUTTER)).max(px(1.));
     let table = &browser.table;
     let scroll = browser.release_scroll.clone();
     let scope: Vec<_> = browser
@@ -217,6 +257,10 @@ fn surface_at(
         .as_ref()
         .filter(|s| {
             s.width == page.width
+                && s.side == side
+                && s.scale == scale
+                && s.density == density
+                && s.font == font
                 && Arc::ptr_eq(&s.discs, &d.page_discs)
                 && s.membership == browser.membership
                 && s.scope == scope
@@ -258,6 +302,10 @@ fn surface_at(
         if measured.is_none() {
             d.release_layout.intro = Some(Introduction {
                 width: page.width,
+                side,
+                scale,
+                density,
+                font,
                 height,
                 side_rest,
                 discs: d.page_discs.clone(),
@@ -347,7 +395,8 @@ fn surface_at(
     let recordings = div()
         .id("release-recordings")
         .h_full()
-        .w(width)
+        .w(list_width)
+        .pr(px(GUTTER))
         .flex_shrink_0()
         .relative()
         .key_context("DataTable")
@@ -468,23 +517,20 @@ fn release_row(
 
 #[cfg(test)]
 mod tests {
-    use super::{SIDE_FROM, side_width};
-
+    use super::{Preference, side_width};
     #[test]
-    fn the_identity_moves_beside_the_tracks_only_where_both_keep_their_room() {
-        assert_eq!(side_width(SIDE_FROM - 1.), None);
-        let mut previous = 0.;
-        for width in (SIDE_FROM as u32)..2600 {
-            let side = side_width(width as f32).unwrap();
-            // The column grows with the page, never past a readable measure,
-            // and always leaves the tracks the larger share.
-            assert!((248. ..=320.).contains(&side), "{width}: {side}");
-            assert!(side >= previous);
-            assert!(width as f32 - side >= side * 1.5, "{width}: {side}");
-            previous = side;
+    fn columns_yield_to_the_track_measure_and_restore_the_requested_layout() {
+        for scale in [0.92, 1., 1.14] {
+            for pref in [Preference::Automatic, Preference::Two] {
+                assert!(side_width(600., pref, 500., scale).is_none());
+                let side = side_width(1200., pref, 500., scale).unwrap();
+                assert!(1200. - side >= super::LISTING_ARTIST_COLUMN * scale + super::GUTTER);
+            }
         }
+        assert!(side_width(800., Preference::Automatic, 500., 1.).is_none());
+        assert!(side_width(800., Preference::Two, 500., 1.).is_some());
+        assert!(side_width(2000., Preference::Single, 80., 1.).is_none());
     }
-
     #[test]
     fn the_artwork_gives_way_so_the_cds_stay_on_a_short_page() {
         use super::side_art;

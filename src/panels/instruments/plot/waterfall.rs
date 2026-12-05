@@ -103,7 +103,7 @@ impl Backdrop {
         fill.line_to(point(a.left() + a.size.width * 0.84, a.bottom()));
         fill.close();
         if let Ok(p) = fill.build() {
-            w.paint_path(p, color(ramp(palette(s.palette), 0.18)));
+            w.paint_path(p, ramp_color(palette(s.palette), 0.18));
         }
         if let Ok(p) = line.build() {
             w.paint_path(p, color(ramp(palette(s.palette), 1.)));
@@ -129,7 +129,7 @@ fn backdrop(k: &Key, r: &spec::History, duration: u64, step: u64) -> Arc<RenderI
         let depth = (layer * step) as f32 / duration as f32;
         let left = (w as f32 * 0.15 * depth) as usize;
         let base = h - 1 - (h as f32 * 0.68 * depth) as usize;
-        let body = bgra(ramp(stops, 0.08 + 0.10 * (1. - depth)));
+        let body = ramp_pixel(stops, 0.08 + 0.10 * (1. - depth));
         let amplitude = h as f32 * 0.30;
         for i in 0..width {
             let index = i as f32 * (spec::ROWS - 1) as f32 / (width - 1) as f32;
@@ -155,9 +155,17 @@ fn backdrop(k: &Key, r: &spec::History, duration: u64, step: u64) -> Arc<RenderI
                 if (row as f32) >= y {
                     p.copy_from_slice(&body);
                 }
-                for c in 0..4 {
-                    p[c] = (f32::from(p[c]) * (1. - coverage) + f32::from(ink[c]) * coverage)
-                        .round() as u8;
+                // Store straight BGRA for the GPUI sprite. Weight both
+                // colors by their actual coverage before unassociating.
+                let front = coverage * f32::from(ink[3]) / 255.;
+                let back = (1. - front) * f32::from(p[3]) / 255.;
+                let alpha = front + back;
+                if alpha > 0. {
+                    for c in 0..3 {
+                        p[c] = ((f32::from(ink[c]) * front + f32::from(p[c]) * back) / alpha)
+                            .round() as u8;
+                    }
+                    p[3] = (alpha * 255.).round() as u8;
                 }
             }
         }

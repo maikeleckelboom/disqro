@@ -418,7 +418,7 @@ impl ArtworkLibrary {
                     .truncate()
                     .text_center()
                     .text_color(m.text_muted)
-                    .text_size(px(size::TEXT_SMALL))
+                    .text_size(px(size::text_small()))
                     .child(item.caption.clone()),
             )
             .on_click(move |_, w, cx| {
@@ -488,7 +488,7 @@ impl ArtworkLibrary {
                     div()
                         .px_2()
                         .text_color(m.text_faint)
-                        .text_size(px(size::TEXT_SMALL))
+                        .text_size(px(size::text_small()))
                         .child(label),
                 );
             }

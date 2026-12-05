@@ -17,11 +17,9 @@ use std::{
 pub struct Reading {
     pub epoch: u64,
     pub rate: u32,
-    pub len: usize,
     pub count: usize,
     pub levels: [f32; POINTS],
     pub peaks: [f32; POINTS],
-    pub stereo: Stereo,
     pub published: Instant,
 }
 mod visual_streams;
@@ -234,23 +232,17 @@ impl Client {
             .projection
             .get_or_insert_with(|| Projection::new(h.rate, n, self.settings));
         let mut targets = [FLOOR; POINTS];
-        let (stereo, count) = if silent {
-            (Stereo::default(), projection.len())
+        let count = if silent {
+            projection.len()
         } else {
-            let transform = measured(h, n, transforms);
-            (
-                transform.stereo(h.tail(n)),
-                projection.targets(transform, &mut targets),
-            )
+            projection.targets(measured(h, n, transforms), &mut targets)
         };
         self.filter.step(&targets[..count], dt, self.settings);
         self.settled = silent && self.filter.peaks[..count].iter().all(|p| *p <= FLOOR);
         let reading = Reading {
             epoch: h.epoch,
             rate: h.rate,
-            len: n,
             count,
-            stereo,
             levels: self.filter.levels,
             peaks: self.filter.peaks,
             published: Instant::now(),
@@ -426,7 +418,7 @@ mod tests {
         feed(&mut history, start, 1, n, 48000, Frame::new(0.25, 0.25));
         left.update(&history, &mut plans);
         let latest = rx.try_recv().unwrap().unwrap();
-        assert_eq!(latest.stereo.correlation, Some(1.));
+        assert_eq!((latest.epoch, latest.rate), (1, 48000));
         assert_eq!(rx.len(), 0);
         let start = history.end + BLOCK as u64; // one full producer block was lost
         feed(&mut history, start, 1, BLOCK, 48000, Frame::new(1., 0.));
@@ -440,7 +432,7 @@ mod tests {
         feed(&mut history, start, 2, n, 96000, Frame::ZERO);
         left.update(&history, &mut plans);
         let silent = rx.try_recv().unwrap().unwrap();
-        assert_eq!((silent.epoch, silent.rate, silent.len), (2, 96000, n * 2));
+        assert_eq!((silent.epoch, silent.rate), (2, 96000));
         assert_eq!(silent.levels, [FLOOR; POINTS]);
         let start = history.end;
         feed(&mut history, start, 2, BLOCK, 96000, Frame::ZERO);

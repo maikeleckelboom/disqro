@@ -53,11 +53,11 @@ fn small_subscriber_sums_linear_dwell_before_display_compression() {
     // exactly one destination cell at 129 px.
     f.add(256 * 513 + 256, 3.);
     f.add(256 * 513 + 257, 5.);
-    let compact = f.reading(Stereo::default(), 129);
+    let compact = f.reading(129);
     assert_eq!(compact.bands.len(), 1);
     assert_eq!(compact.bands[0].intensity, [intensity(8. * 0.5)]);
     assert_eq!(
-        f.reading(Stereo::default(), 513).bands[0].intensity,
+        f.reading(513).bands[0].intensity,
         [intensity(3. * 513. / 769.), intensity(5. * 513. / 769.)]
     );
 }
@@ -94,7 +94,7 @@ fn trace_covers_fast_contiguous_segments_and_breaks_at_missing_samples() {
     let columns = |f: &Field| -> std::collections::BTreeSet<_> {
         f.active.iter().map(|&i| i as usize % f.side).collect()
     };
-    let image = f.reading(Stereo::default(), 513);
+    let image = f.reading(513);
     let band = &image.bands[0];
     let width = band.bounds[2] - band.bounds[0];
     assert!((0..width).all(|x| band.intensity[x..].iter().step_by(width).any(|&v| v > 0)));
@@ -122,7 +122,7 @@ fn separated_transients_upload_only_their_occupied_strips() {
         MAX_SIDE,
     );
     f.push(&[Frame::new(-0.9, 0.9), Frame::new(0.9, -0.9)]);
-    let r = f.reading(Stereo::default(), MAX_SIDE);
+    let r = f.reading(MAX_SIDE);
     assert_eq!(r.bands.len(), 2);
     assert!(r.bands.iter().map(|b| b.intensity.len()).sum::<usize>() <= 8);
 }
@@ -141,7 +141,7 @@ fn swept_mono_line_keeps_its_exposure_and_single_pixel_width_on_resize() {
         for frames in signal.chunks(128) {
             f.push(frames);
         }
-        let image = f.reading(Stereo::default(), side);
+        let image = f.reading(side);
         let center = side / 2;
         let band = image
             .bands

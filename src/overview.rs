@@ -22,6 +22,9 @@ pub struct Surface {
     /// than sitting on a plate of its own. Changing it redraws the waveform
     /// and never touches its evidence.
     pub background: [u8; 3],
+    pub light: bool,
+    pub intensity: f64,
+    pub translucent: bool,
 }
 
 impl Surface {
@@ -30,6 +33,8 @@ impl Surface {
             role: self.role,
             style: Style {
                 background: Some(self.background),
+                intensity: self.intensity,
+                light: self.light,
                 ..Style::default()
             },
             rate: self.rate,
@@ -103,6 +108,8 @@ impl StripSurface {
         cx: &mut App,
     ) -> bool {
         let surface = &frame.surface;
+        self.texture
+            .set_background_opacity(if surface.translucent { 0 } else { 255 });
         let Some((target, mut view)) = surface.target(bounds, window.scale_factor()) else {
             return false;
         };
@@ -168,6 +175,9 @@ mod tests {
             playable: 0..24_001_123,
             viewport: Viewport::centered(12_000_553., 120. * 192_000.),
             background: [17, 17, 19],
+            light: false,
+            intensity: 1.0,
+            translucent: false,
         };
         let logical = Bounds::new(point(px(25.3), px(39.7)), size(px(711.8), px(217.9)));
         for scale in [1., 1.5, 2.] {

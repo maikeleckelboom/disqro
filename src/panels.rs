@@ -98,10 +98,19 @@ pub struct PanelType {
     pub instances: Instances,
     pub home: Home,
     /// Operating width and height in logical pixels, below the group's tab strip.
-    pub minimum_content: Size<f32>,
+    pub minimum_content: fn(&crate::theme::Metrics) -> Size<f32>,
     /// Builds an instance from its saved record; a fresh one gets a default
     /// record.
     pub build: fn(&Services, &PanelRecord, &mut Window, &mut App) -> Rc<dyn PanelContent>,
+}
+impl PanelType {
+    pub fn content_floor(&self) -> Size<f32> {
+        let minimum = (self.minimum_content)(crate::theme::metrics());
+        size(
+            minimum.width * crate::theme::size::type_scale().max(1.),
+            minimum.height,
+        )
+    }
 }
 impl PartialEq for PanelType {
     fn eq(&self, other: &Self) -> bool {
@@ -204,6 +213,11 @@ pub trait PanelContent: 'static {
     ) -> Option<AnyElement> {
         None
     }
+    /// Number of compact actions that can live beside a group of tabs.
+    fn tab_actions(&self, _cx: &App) -> usize {
+        0
+    }
+
     /// The controls name the panel, as the Music Browser's location does, so
     /// a pane holding only this panel shows them in place of its label.
     fn names_itself(&self) -> bool {
@@ -597,7 +611,6 @@ impl Router {
 #[derive(Clone)]
 pub struct Services {
     /// Presented Stereo Field instances providing the workspace's stereo readouts.
-    pub field_readouts: Entity<std::collections::HashSet<EntityId>>,
     pub player: Entity<Player>,
     pub(crate) wave_motion: waveform::Motion,
     pub catalog: Entity<Catalog>,

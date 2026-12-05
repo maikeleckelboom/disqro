@@ -64,7 +64,7 @@ fn every_hop_survives_a_slow_consumer_and_frozen_tiles_stay_immutable() {
         request,
         Delivery {
             speed: Speed::Slow,
-            statistics: false,
+
             field_side: 0,
         },
         send,
@@ -75,7 +75,7 @@ fn every_hop_survives_a_slow_consumer_and_frozen_tiles_stay_immutable() {
         request,
         Delivery {
             speed: Speed::Fast,
-            statistics: false,
+
             field_side: 0,
         },
         other,
@@ -177,11 +177,11 @@ fn history_evicts_at_sixty_audio_seconds_and_keeps_frozen_tail() {
 
 #[test]
 fn paired_geometry_and_density_match_phase_balance_and_silence() {
-    for (l, r, x, y, corr, mono) in [
-        (1., 1., 0., 1., Some(1.), 1.),
-        (1., -1., 1., 0., Some(-1.), 0.),
-        (1., 0., 0.5, 0.5, None, 0.5),
-        (0., 1., -0.5, 0.5, None, 0.5),
+    for (l, r, x, y) in [
+        (1., 1., 0., 1.),
+        (1., -1., 1., 0.),
+        (1., 0., 0.5, 0.5),
+        (0., 1., -0.5, 0.5),
     ] {
         let f = Frame::new(l, r);
         assert_eq!(field::Axes::XY.coordinates(f), (l, r));
@@ -189,9 +189,7 @@ fn paired_geometry_and_density_match_phase_balance_and_silence() {
         let mut g = field::Field::new(Default::default(), 48000, 1441);
         let block = [f; BLOCK];
         g.push(&block);
-        let reading = g.reading(Stereo::measure(&block), 1441);
-        assert_eq!(reading.stereo.correlation, corr);
-        assert_eq!(reading.stereo.mono_retained(), Some(mono));
+        let reading = g.reading(1441);
         let k = (reading.side - 2) as f32 * 0.5;
         let raster = &reading.bands[0];
         let [left, top, right, _] = raster.bounds;
@@ -208,9 +206,8 @@ fn paired_geometry_and_density_match_phase_balance_and_silence() {
         for _ in 0..2000 {
             g.push(&[Frame::ZERO; BLOCK]);
         }
-        let silent = g.reading(Stereo::default(), 1441);
+        let silent = g.reading(1441);
         assert!(g.settled && silent.bands.is_empty());
-        assert!(silent.stereo.correlation.is_none() && silent.stereo.mono_retained().is_none());
     }
     let mut g = field::Field::new(Default::default(), 48000, 1441);
     let mut fixtures = Vec::new();
@@ -223,7 +220,7 @@ fn paired_geometry_and_density_match_phase_balance_and_silence() {
     for block in fixtures.chunks(BLOCK) {
         g.push(block);
     }
-    let reading = g.reading(Stereo::measure(&fixtures), 1441);
+    let reading = g.reading(1441);
     assert!(
         reading
             .bands
@@ -233,7 +230,6 @@ fn paired_geometry_and_density_match_phase_balance_and_silence() {
             .count()
             > 5000
     );
-    assert!(reading.stereo.correlation.unwrap().abs() < 0.01);
 }
 
 #[test]
@@ -245,7 +241,7 @@ fn stereo_field_resolves_sub_cell_detail_when_the_plot_grows() {
     field.push(&[second; BLOCK]);
     let occupied_rows = |side| {
         field
-            .reading(Stereo::default(), side)
+            .reading(side)
             .bands
             .into_iter()
             .flat_map(|raster| {
@@ -279,6 +275,6 @@ fn independent_dock_settings_round_trip_with_partial_records() {
     assert_ne!(a, b);
     let f: field::Settings = serde_json::from_str(r#"{"axes":"XY","statistics":false}"#).unwrap();
     assert_eq!(f.analysis.axes, field::Axes::XY);
-    assert!(!f.statistics);
+    assert!(serde_json::to_value(f).unwrap().get("statistics").is_none());
     assert_eq!(f.speed, Speed::Normal);
 }

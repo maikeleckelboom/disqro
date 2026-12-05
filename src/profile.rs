@@ -20,12 +20,7 @@ pub struct WindowPrefs {
     pub close_to_tray: bool,
 }
 
-/// Presentation choices that apply to the whole interface.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct AppearancePrefs {
-    pub density: crate::theme::Density,
-}
+pub use crate::theme::AppearancePrefs;
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct SavedQueue {

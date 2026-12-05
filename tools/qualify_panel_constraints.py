@@ -50,14 +50,12 @@ def pan_to_end(hwnd, viewport, scale, horizontal):
 
 
 def geometry(rows, scale):
-    # The breadcrumb starts the toolbar, one bar inset from the panel edge.
-    location = control(rows, "Location", "Group")
-    menu = control(rows, "Panel menu", "Button")
-    left = location["x"] - 6 * scale
+    # The History grid fills the lower child of this vertical split. Its edges
+    # are the slot edges, independent of breadcrumb, tab or toolbar padding.
+    grid = control(rows, "Listening occurrences", "DataGrid")
     top = control(rows, "Queue", "TabItem")["y"]
     bottom = control(rows, "Listening History", "TabItem")["y"]
-    return dict(x=left, y=top, width=(menu["x"] + menu["width"] - left) / scale + 6,
-                height=(bottom - top) / scale)
+    return dict(x=grid["x"], y=top, width=grid["width"] / scale, height=(bottom - top) / scale)
 
 
 def journey(exe, test_exe, out):
@@ -85,7 +83,7 @@ def journey(exe, test_exe, out):
         wait_for(process, "Pause")
         rows = native.named_controls(hwnd)
         start = geometry(rows, scale)
-        sibling_width = (control(rows, "Library", "TabItem")["x"] - control(rows, "Favorites", "TabItem")["x"]) / scale
+        sibling_width = (control(rows, "Library", "TabItem")["x"] - (start["x"] + start["width"] * scale)) / scale
         assert save("restored_100_px_browser_width", sibling_width) >= 293
         normalized = lambda: geometry(native.named_controls(hwnd), scale)
         # The handle overlays the start of the second slot, just after the browser.
@@ -101,7 +99,7 @@ def journey(exe, test_exe, out):
         sweep(hwnd, W.POINT(round(g["x"] + 130 * scale), round(g["y"] + g["height"] * scale)),
               0, -round(430 * scale), lambda: heights.append(normalized()["height"]))
         save("held_vertical_drag", heights)
-        assert heights[0] > heights[-1] + 20 and all(h >= 177 for h in heights) and heights[-1] <= 179
+        assert heights[0] > heights[-1] + 20 and all(h >= 181 for h in heights) and heights[-1] <= 183
 
         rows = native.named_controls(hwnd)
         names = ["Location", "Filter this view", "View", "Panel menu"]
@@ -115,13 +113,13 @@ def journey(exe, test_exe, out):
         # Switching to the smaller panel keeps the browser's width reserved.
         press_control(hwnd, "Queue", "TabItem")
         rows = native.named_controls(hwnd)
-        second_x = control(rows, "Favorites", "TabItem")["x"]
+        second_x = geometry(rows, scale)["width"]
         sweep(hwnd, W.POINT(round(g["x"] + g["width"] * scale), round(g["y"] + 80 * scale)),
               -round(100 * scale), 0, lambda: None)
-        assert abs(second_x - control(native.named_controls(hwnd), "Favorites", "TabItem")["x"]) <= 1
+        assert abs(second_x - normalized()["width"]) <= 1
         press_control(hwnd, "Reference Library", "TabItem")
         rows = native.named_controls(hwnd)
-        assert abs(second_x - control(rows, "Favorites", "TabItem")["x"]) <= 1
+        assert abs(second_x - geometry(rows, scale)["width"]) <= 1
         press_control(hwnd, "Earlier locations", "Button")
         wait_for(process, "Locations")
         native.capture(hwnd, out / "ancestor-menu.png")
@@ -148,7 +146,7 @@ def journey(exe, test_exe, out):
         time.sleep(0.4)
         compact = normalized()
         save("small_window", compact)
-        assert abs(compact["width"] - 294) <= 1 and abs(compact["height"] - 178) <= 1
+        assert abs(compact["width"] - 294) <= 1 and abs(compact["height"] - 182) <= 1
         assert native.playing(hwnd)
         native.capture(hwnd, out / "small-window.png")
         rows = native.named_controls(hwnd)
@@ -164,7 +162,11 @@ def journey(exe, test_exe, out):
         pan_to_end(hwnd, viewport, scale, False)
         rows = native.named_controls(hwnd)
         shift = (history_y - control(rows, "Listening History", "TabItem")["y"]) / scale
-        assert shift > 80
+        # The lower history pane reserves its 240 px content plus its tab strip.
+        # Scrolling must expose the exact overflow of the two functional panes.
+        tab_height = control(rows, "Listening History", "TabItem")["height"] / scale
+        overflow = compact["height"] + 240 + tab_height - viewport["height"] / scale
+        assert overflow > 0 and abs(shift - overflow) <= 2, (shift, overflow)
         after = point(control(rows, "Pause", "Button"))
         assert (after.x, after.y) == (player.x, player.y)
         save("scrollbars", dict(library_right=library_right, viewport=viewport,
@@ -180,7 +182,7 @@ def journey(exe, test_exe, out):
         native.resize(hwnd, 720, 460)
         time.sleep(0.4)
         compact = normalized()
-        assert abs(compact["width"] - 294) <= 1 and abs(compact["height"] - 178) <= 1
+        assert abs(compact["width"] - 294) <= 1 and abs(compact["height"] - 182) <= 1
     except Exception:
         if process.poll() is None:
             native.capture(hwnd, out / "failure.png")

@@ -186,7 +186,7 @@ impl Render for AudioOutput {
                 .role(Role::Label)
                 // AccessKit exposes a Label's value as its Windows UIA name.
                 .aria_value(text.clone())
-                .text_size(px(size::TEXT_SMALL))
+                .text_size(px(size::text_small()))
                 .text_color(m.text_muted)
                 .child(text)
         };
@@ -301,7 +301,7 @@ impl Render for AudioOutput {
                             "audio-output-active",
                             format!("Active output: {active_label}"),
                         )
-                        .text_size(px(size::TEXT))
+                        .text_size(px(size::text()))
                         .text_color(m.text),
                     )
                     .when_some(transition, |d, text| {

@@ -11,7 +11,7 @@ use crate::{
 use gpui_kit::{
     assets::IconName,
     component::{
-        Icon, Sizable, h_flex,
+        Icon, Sizable,
         menu::{DropdownMenu, PopupMenu, PopupMenuItem},
         v_flex,
     },
@@ -24,7 +24,7 @@ use plot::Plot;
 
 pub static TYPE: PanelType = PanelType {
     key: "dekzer.spectrum",
-    minimum_content: size(224., 128.),
+    minimum_content: |_| size(224., 128.),
     title: "Spectrum",
     instances: Instances::Multiple,
     home: Home::Main,
@@ -58,11 +58,7 @@ impl Spectrum {
         Self {
             player: s.player.clone(),
             settings,
-            plot: cx.new(|cx| {
-                cx.observe(&s.field_readouts, |_, _, cx| cx.notify())
-                    .detach();
-                Plot::new(settings, s.field_readouts.clone())
-            }),
+            plot: cx.new(|_| Plot::new(settings)),
             focus: cx.focus_handle(),
             tab: false,
             visible: w.visibility() == WindowVisibility::Visible,
@@ -195,6 +191,9 @@ impl PanelContent for Entity<Spectrum> {
     fn save(&self, cx: &App) -> serde_json::Value {
         serde_json::to_value(self.read(cx).settings).unwrap_or_default()
     }
+    fn tab_actions(&self, _cx: &App) -> usize {
+        1
+    }
     fn header(
         &self,
         header: super::header::HeaderContext,
@@ -230,39 +229,15 @@ impl Render for Spectrum {
 
 impl Spectrum {
     fn header(&self, header: super::header::HeaderContext, cx: &mut Context<Self>) -> Div {
-        let m = *materials(cx);
         let entity = cx.weak_entity();
         let s = self.settings;
-        let unit = match (s.style, s.tilt) {
-            (Style::Bands, _) => "Band RMS · dBFS".to_owned(),
-            (Style::Trace, Tilt::Flat) => "Peak · dBFS".to_owned(),
-            _ => format!("Peak · dBFS  {} tilt", s.tilt.label()),
-        };
-        super::header::controls()
-            .child(super::header::summary(s.mode.label(), &m))
-            .child(header.detail(unit, &m))
-            .when(s.hold != Hold::Off, |row| {
-                row.child(
-                    h_flex()
-                        .gap(px(4.))
-                        .child(div().w(px(10.)).h(px(1.)).bg(m.text_muted))
-                        .child(
-                            div()
-                                .text_size(px(crate::theme::size::TEXT_SMALL))
-                                .text_color(m.text_muted)
-                                .child("Hold"),
-                        ),
-                )
-            })
-            .child(
-                super::header::icon_button("spectrum-settings")
-                    .xsmall()
-                    .icon(Icon::new(IconName::SlidersHorizontal))
-                    .accessibility_label("Spectrum settings")
-                    .tooltip("Spectrum settings")
-                    .dropdown_menu(move |menu, w, cx| {
-                        Self::options(entity.clone(), s, menu, w, cx)
-                    }),
-            )
+        super::header::controls().child(header.space()).child(
+            super::header::icon_button("spectrum-settings")
+                .xsmall()
+                .icon(Icon::new(IconName::SlidersHorizontal))
+                .accessibility_label("Spectrum settings")
+                .tooltip("Spectrum settings")
+                .dropdown_menu(move |menu, w, cx| Self::options(entity.clone(), s, menu, w, cx)),
+        )
     }
 }

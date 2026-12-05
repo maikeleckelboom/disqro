@@ -13,7 +13,10 @@ import sys
 import time
 import traceback
 
-from capture_interface import control_rects, press
+from capture_interface import control_rects, modified_key, press
+from capture_reference_workspaces import drag, named_controls
+from qualify_settings import type_text, wait
+from qualify_music_browser import right_click
 from private_desktop import run
 from qualify_music_browser import browser_states, close, launch, layout_regions, profile, wait_for
 from qualify_spectrum import click_control, control_centers, find_window, screenshot
@@ -109,7 +112,9 @@ def journey(exe, test_exe, output):
         wait_for(process, "Clear and close filter")
         assert present(process, "Pause"), "Activating Filter paused playback"
         press(hwnd, 0x1B)
-        click_control(hwnd, empty)
+        # Reveal the heading and use its current bounds after the filter closes.
+        press_revealed(process, "Browse Collections")
+        wait_for(process, "Locations for Collections")
         wait_for(process, "Collapse Collections")
         time.sleep(0.4)
         screenshot(hwnd, output / "overview-selected.png")
@@ -171,12 +176,51 @@ def journey(exe, test_exe, output):
         click_control(hwnd, wait_for(process, "Reference Library", min_y=heading.y)[1])
         time.sleep(0.4)
         screenshot(hwnd, output / "child-selected.png")
+
+        def move_row(source, target, min_y=None):
+            start = wait_for(process, source, min_y=min_y)[1]
+            end = wait_for(process, target, min_y=min_y)[1]
+            path = [W.POINT(start.x + (end.x-start.x)*i//16, start.y + (end.y-start.y)*i//16)
+                    for i in range(1,17)]
+            drag(hwnd, start, path)
+
+        # Both registered roots are fixtures. The catalog ID stays the same as
+        # its row and the active breadcrumb acquire the new display name.
+        target = wait_for(process, "Reference Library", min_y=heading.y)[1]
+        right_click(hwnd, target)
+        click_control(hwnd, wait_for(process, "Rename")[1])
+        wait_for(process, "Collection name")
+        modified_key(hwnd, 0x11, 0x41)
+        type_text(hwnd, "Studio archive")
+        press(hwnd, 0x0D)
+        wait_for(process, "Locations for Studio archive")
+        move_row("Studio archive", "Imported")
+        playlist_header = next(r for r in named_controls(hwnd) if r["name"] == "Browse Playlists")
+        move_row("Evening Session", "New Playlist", min_y=playlist_header["y"] + playlist_header["height"])
+        move_row("Browse Playlists", "Browse Collections")
+        assert wait(lambda: library_state(output / "workspace-v1.json").get("playlists_first"))
+        ordered = library_state(output / "workspace-v1.json")
+        assert ordered["collections"][0] == root and len(ordered["playlists"]) == 2, ordered
+        screenshot(hwnd, output / "organized.png")
     finally:
         close(process)
     saved = library_state(output / "workspace-v1.json")
     assert not saved.get("collections_closed") and not saved.get("playlists_closed"), saved
     assert location(output) == {"Library": root}, location(output)
-    results.update(collapse_persisted=True, overview_without_toggle=True, playback_continued=True,
+    process = launch(exe, output)
+    try:
+        hwnd, _ = wait_for(process, "Locations for Studio archive")
+        names = named_controls(hwnd)
+        def y(label):
+            return next(c["y"] for c in names if c["name"] == label and c["kind"] == "Button")
+        assert y("Browse Playlists") < y("Browse Collections") < y("Studio archive") < y("Imported")
+        playlist_rows = [r for r in names if r["kind"] == "Button" and
+                         y("Browse Playlists") < r["y"] < y("Browse Collections") and r["height"] > dpi / 3]
+        assert [r["name"] for r in sorted(playlist_rows, key=lambda r:r["y"])] == ["New Playlist", "Evening Session"]
+        assert (output / "Reference Library").is_dir()
+    finally:
+        close(process)
+    results.update(collection_alias_and_order=True, group_order=True, playlist_order=True, collapse_persisted=True, overview_without_toggle=True, playback_continued=True,
                    keyboard_disclosure=True)
     (output / "result.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
 

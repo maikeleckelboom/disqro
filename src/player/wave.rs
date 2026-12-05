@@ -1204,6 +1204,9 @@ fn strip_surface(
         playable: segment.frames.clone(),
         viewport,
         background: crate::theme::display_code(m.transport),
+        light: m.light,
+        intensity: m.waveform_intensity,
+        translucent: m.transport.a < 1.,
     }
 }
 

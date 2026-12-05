@@ -5,11 +5,7 @@ use crate::{
     spectrum_worker::Reading,
     theme::{Materials, materials},
 };
-use gpui_kit::{
-    component::{h_flex, v_flex},
-    prelude::*,
-    *,
-};
+use gpui_kit::{component::v_flex, prelude::*, *};
 use std::{
     cell::Cell,
     rc::Rc,
@@ -18,7 +14,6 @@ use std::{
 };
 
 pub(super) struct Plot {
-    field_readouts: Entity<std::collections::HashSet<EntityId>>,
     pub(super) failed: bool,
     pub(super) reading: Option<Arc<Reading>>,
     pub(super) settings: Settings,
@@ -30,14 +25,11 @@ struct Labels {
     db: Vec<(f32, ShapedLine)>,
     bands: Vec<ShapedLine>,
     color: Hsla,
+    font: Font,
 }
 impl Plot {
-    pub fn new(
-        settings: Settings,
-        field_readouts: Entity<std::collections::HashSet<EntityId>>,
-    ) -> Self {
+    pub fn new(settings: Settings) -> Self {
         Self {
-            field_readouts,
             reading: None,
             failed: false,
             settings,
@@ -66,6 +58,7 @@ impl Labels {
         };
         Self {
             color,
+            font: font.clone(),
             freq: [
                 (20., "20 Hz"),
                 (50., "50"),
@@ -81,7 +74,7 @@ impl Labels {
             .map(|(v, s)| (v, line(s)))
             .into(),
             db: [
-                (0., "0"),
+                (0., "0 dBFS"),
                 (-12., "−12"),
                 (-24., "−24"),
                 (-36., "−36"),
@@ -102,37 +95,17 @@ fn rule(w: &mut Window, at: Point<Pixels>, width: Pixels, height: Pixels, color:
 impl Render for Plot {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let m = *materials(cx);
-        if self.labels.as_ref().is_none_or(|l| l.color != m.text_muted) {
+        if self
+            .labels
+            .as_ref()
+            .is_none_or(|l| l.color != m.text_muted || l.font != w.text_style().font())
+        {
             self.labels = Some(Rc::new(Labels::new(w, m.text_muted)));
         }
         let labels = self.labels.clone().unwrap();
         let reading = self.reading.clone();
         let settings = self.settings;
         let painted = self.painted.clone();
-        let format = reading
-            .as_ref()
-            .map(|r| format!("{} FFT   ·   {:.1} kHz", r.len, r.rate as f32 / 1000.))
-            .unwrap_or_else(|| {
-                if self.failed {
-                    "Analysis unavailable"
-                } else {
-                    "Awaiting audio"
-                }
-                .into()
-            });
-        let stereo = reading.as_ref().map(|r| r.stereo).unwrap_or_default();
-        let corr = stereo
-            .correlation
-            .map_or_else(|| "—".into(), |r| format!("{r:+.2}"));
-        let mono = stereo
-            .mono_retained()
-            .map_or_else(|| "—".into(), |r| format!("{:.0}%", r * 100.));
-        let phase = format!("Corr {corr}   ·   Mono {mono}");
-        let phase_color = if reading.as_ref().is_some_and(|r| r.stereo.opposed()) {
-            m.warning
-        } else {
-            m.text_muted
-        };
         v_flex()
             .size_full()
             .child(
@@ -156,33 +129,9 @@ impl Render for Plot {
                 .min_h_0()
                 .w_full(),
             )
-            .child(
-                h_flex()
-                    .px(px(10.))
-                    .h(px(24.))
-                    .gap(px(8.))
-                    .flex_shrink_0()
-                    .border_t_1()
-                    .border_color(m.line)
-                    .text_size(px(10.5))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .flex_1()
-                            .text_color(m.text_muted)
-                            .child(format),
-                    )
-                    .when(self.field_readouts.read(cx).is_empty(), |row| {
-                        row.child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .text_color(phase_color)
-                                .child(phase),
-                        )
-                    }),
-            )
+            .when(self.failed, |p| {
+                p.child(div().text_color(m.text_muted).child("Analysis unavailable"))
+            })
     }
 }
 fn draw(

@@ -1576,7 +1576,10 @@ fn sustained_output_observation() {
         if let Ok(Some(r)) = readings.try_recv() {
             assert_eq!(r.epoch, analyzer.capture.epoch());
             assert!(r.levels.iter().all(|level| level.is_finite()));
-            if r.stereo.energy.iter().any(|power| *power > 0.) {
+            if r.levels[..r.count]
+                .iter()
+                .any(|level| *level > crate::spectrum::FLOOR)
+            {
                 spectra += 1;
             }
             last_spectrum = Instant::now();

@@ -39,7 +39,7 @@ pub(crate) static TYPE: PanelType = PanelType {
     title: "Analysis",
     home: Home::Trailing,
     instances: Instances::Single,
-    minimum_content: size(252., 130.),
+    minimum_content: |_| size(252., 130.),
     build: |services, _, _, cx| Rc::new(cx.new(|cx| AnalysisPanel::new(services, cx))),
 };
 
@@ -778,7 +778,7 @@ impl AnalysisPanel {
             .flex_1()
             .min_w_0()
             .truncate()
-            .text_size(px(size::TEXT))
+            .text_size(px(size::text()))
             .text_color(m.text)
             .when(!expanded, |d| {
                 link(d, format!("Show {name}"), &m, move |cx| {
@@ -847,7 +847,7 @@ impl AnalysisPanel {
                         d.child(
                             div()
                                 .flex_shrink_0()
-                                .text_size(px(size::LABEL))
+                                .text_size(px(size::label()))
                                 .text_color(m.accent)
                                 .child("Next"),
                         )
@@ -859,7 +859,7 @@ impl AnalysisPanel {
             .when(!facts.is_empty(), |d| {
                 d.child(
                     div()
-                        .text_size(px(size::LABEL))
+                        .text_size(px(size::label()))
                         .text_color(m.text_faint)
                         .child(facts.join(" · ")),
                 )
@@ -868,7 +868,7 @@ impl AnalysisPanel {
                 d.child(
                     div()
                         .truncate()
-                        .text_size(px(size::LABEL))
+                        .text_size(px(size::label()))
                         .text_color(m.text_faint)
                         .child(format!("Now: {}", now.join(", "))),
                 )
@@ -975,7 +975,7 @@ impl AnalysisPanel {
                 )
                 .aria_description(n.clone())
                 .child(div().truncate().text_color(m.text).child(name.clone()))
-                .child(div().truncate().text_size(px(size::LABEL)).child(n)),
+                .child(div().truncate().text_size(px(size::label())).child(n)),
             )
             .child(icon_action(
                 ("analysis-retry", id),
@@ -1013,7 +1013,7 @@ impl AnalysisPanel {
             .py(px(size::GAP))
             .child(
                 div()
-                    .text_size(px(size::TEXT))
+                    .text_size(px(size::text()))
                     .text_color(m.text)
                     .child("Library"),
             )
@@ -1228,7 +1228,7 @@ impl AnalysisPanel {
                 .role(Role::Heading)
                 .aria_label(label.to_owned())
                 .pt(px(crate::theme::metrics().section - size::GAP))
-                .text_size(px(size::LABEL))
+                .text_size(px(size::label()))
                 .text_color(m.text_faint)
                 .child(label.to_owned())
         };
@@ -1342,7 +1342,7 @@ impl AnalysisPanel {
         body = body.child(
             div()
                 .pt(px(size::GAP))
-                .text_size(px(size::LABEL))
+                .text_size(px(size::label()))
                 .text_color(m.text_faint)
                 .child("Could not be analyzed"),
         );
@@ -1379,7 +1379,7 @@ impl AnalysisPanel {
                         div()
                             .id(("analysis-reason", track as u64))
                             .flex_shrink_0()
-                            .text_size(px(size::LABEL))
+                            .text_size(px(size::label()))
                             .text_color(m.text_faint)
                             .child(reason)
                             .when(!detail.is_empty(), |d| {
@@ -1449,7 +1449,7 @@ impl Render for AnalysisPanel {
             .size_full()
             .min_h_0()
             .bg(m.canvas)
-            .text_size(px(size::TEXT_SMALL))
+            .text_size(px(size::text_small()))
             .text_color(m.text_muted)
             .child(
                 v_flex()

@@ -14,23 +14,37 @@ use gpui_kit::{
     *,
 };
 
-/// Where a panel's header controls are drawn.
-#[derive(Clone, Copy, Debug)]
+/// Builds the dock-owned drag target in a panel header.
+pub type DragSpace = std::rc::Rc<dyn Fn() -> AnyElement>;
+
+#[derive(Clone)]
 pub struct HeaderContext {
     /// The header is in the window's top row, where free space is caption.
     pub caption: bool,
+    pub drag: Option<DragSpace>,
     /// The width the controls may take, when the layout knows it. Controls
     /// that do not fit leave the least needed out, as their menu holds them.
     pub available: Option<f32>,
 }
 
 impl HeaderContext {
-    /// Flexible space between controls. In the window's top row, dragging
-    /// it moves the window and double-clicking it maximizes the window.
+    /// Drag the panel in the leading part of this space. On the top edge
+    /// the trailing part belongs to the Windows caption.
     pub fn space(&self) -> Div {
-        div().flex_1().min_w_0().h_full().when(self.caption, |d| {
-            d.window_control_area(WindowControlArea::Drag)
-        })
+        h_flex()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .when_some(self.drag.as_ref(), |space, drag| space.child(drag()))
+            .when(self.caption, |space| {
+                space.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .window_control_area(WindowControlArea::Drag),
+                )
+            })
     }
 
     /// [`detail`] that fills the header's free space, which stays caption.
@@ -82,7 +96,7 @@ pub(super) fn icon_button(id: &'static str) -> Button {
 pub fn summary(label: impl Into<SharedString>, m: &Materials) -> Div {
     div()
         .flex_shrink_0()
-        .text_size(px(size::TEXT_SMALL))
+        .text_size(px(size::text_small()))
         .text_color(m.text)
         .child(label.into())
 }
@@ -93,7 +107,7 @@ pub fn detail(label: impl Into<SharedString>, m: &Materials) -> Div {
         .flex_1()
         .min_w_0()
         .truncate()
-        .text_size(px(size::TEXT_SMALL))
+        .text_size(px(size::text_small()))
         .text_color(m.text_muted)
         .child(label.into())
 }
@@ -122,7 +136,7 @@ pub fn scope_choice(
         .h(px(24.))
         .px(px(SCOPE_PADDING))
         .label(label)
-        .text_size(px(size::TEXT_SMALL))
+        .text_size(px(size::text_small()))
         .text_color(text)
         .when(selected, |b| b.font_weight(FontWeight::MEDIUM))
         .selected(selected)

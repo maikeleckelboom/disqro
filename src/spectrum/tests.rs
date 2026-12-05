@@ -89,16 +89,9 @@ fn endpoints_have_no_one_sided_doubling_and_bands_integrate_power() {
 fn stereo_modes_preserve_phase_and_single_channel_energy() {
     let n = 8192;
     let mut t = Transform::new(n);
-    for (l, r, corr, mono) in [
-        (1., 1., Some(1.), Some(1.)),
-        (1., -1., Some(-1.), Some(0.)),
-        (0., 1., None, Some(0.5)),
-        (1., 0., None, Some(0.5)),
-        (0., 0., None, None),
-    ] {
+    for (l, r) in [(1., 1.), (1., -1.), (0., 1.), (1., 0.), (0., 0.)] {
         let samples = tone(n, 104., l, r);
         t.measure(&samples);
-        let stereo = t.stereo(&samples);
         let (l, r) = (f64::from(l), f64::from(r));
         for (mode, expected) in [
             (Mode::Left, l * l),
@@ -109,19 +102,11 @@ fn stereo_modes_preserve_phase_and_single_channel_energy() {
         ] {
             near(t.power(104, mode), expected, 1e-6);
         }
-        let [left, right, mid, side] = stereo.energy;
-        near(left, l * l / 2., 1e-6);
-        near(right, r * r / 2., 1e-6);
-        near(mid + side, (left + right) / 2., 1e-9);
-        assert_eq!(stereo.correlation, corr);
-        assert_eq!(stereo.mono_retained(), mono);
-        assert_eq!(stereo.opposed(), corr == Some(-1.));
     }
     let mut input = tone(n, 104., 0., 1.);
     input[0].left = f32::NAN;
     input[1].left = f32::INFINITY;
     t.measure(&input);
-    assert_eq!(t.stereo(&input).correlation, None);
     assert!(t.bins.iter().all(|b| b.iter().all(|p| p.is_finite())));
 }
 

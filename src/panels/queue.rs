@@ -51,7 +51,7 @@ pub fn bind_keys(cx: &mut App) {
 
 pub static QUEUE: PanelType = PanelType {
     key: "dekzer.queue",
-    minimum_content: size(176., 96.),
+    minimum_content: |_| size(176., 96.),
     title: "Queue",
     instances: super::Instances::Single,
     home: super::Home::Trailing,
@@ -60,7 +60,7 @@ pub static QUEUE: PanelType = PanelType {
 
 pub static HISTORY: PanelType = PanelType {
     key: "dekzer.history",
-    minimum_content: size(176., 96.),
+    minimum_content: |_| size(176., 96.),
     title: "Queue History",
     instances: super::Instances::Single,
     home: super::Home::Trailing,
@@ -293,8 +293,8 @@ impl Entries {
         let metrics = crate::theme::metrics();
         let length = div()
             .flex_shrink_0()
-            .text_size(px(size::TEXT_SMALL))
-            .font_features(crate::theme::tabular())
+            .text_size(px(size::text_small()))
+            .font_features(crate::theme::number_features())
             .text_color(m.text_faint)
             .child(duration);
         let row = h_flex()
@@ -310,9 +310,9 @@ impl Entries {
             }))
             .px(px(size::INSET))
             .gap(px(10.))
-            .rounded(px(size::RADIUS))
+            .rounded(px(size::radius()))
             .items_center()
-            .text_size(px(size::TEXT))
+            .text_size(px(size::text()))
             .when(selected, |d| d.bg(m.selected))
             .when(!selected, |d| d.hover(|d| d.bg(m.hover)))
             .map(|row| {
@@ -335,7 +335,7 @@ impl Entries {
                                     div()
                                         .truncate()
                                         .line_height(px(17.))
-                                        .text_size(px(size::TEXT_SMALL))
+                                        .text_size(px(size::text_small()))
                                         .text_color(m.text_muted)
                                         .child(artist),
                                 )
@@ -365,7 +365,7 @@ impl Entries {
                                         .flex_1()
                                         .min_w_0()
                                         .truncate()
-                                        .text_size(px(size::TEXT_SMALL))
+                                        .text_size(px(size::text_small()))
                                         .text_color(m.text_muted)
                                         .child(artist),
                                 )
@@ -428,7 +428,7 @@ impl Render for Entries {
                 .child(Icon::new(icon).size(px(26.)).text_color(m.text_faint))
                 .child(
                     div()
-                        .text_size(px(crate::theme::size::TEXT))
+                        .text_size(px(crate::theme::size::text()))
                         .text_color(m.text_muted)
                         .child(text),
                 )

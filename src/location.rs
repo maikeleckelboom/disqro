@@ -288,7 +288,7 @@ impl Render for LocationBar {
             .h(px(crate::theme::metrics().control))
             .items_center()
             .gap(px(4.))
-            .rounded(px(crate::theme::size::RADIUS))
+            .rounded(px(crate::theme::size::radius()))
             .border_1()
             .on_action(cx.listener(|bar, _: &CancelEdit, w, cx| bar.cancel(w, cx)));
         if self.editing.is_some() {
@@ -316,7 +316,7 @@ impl Render for LocationBar {
                 .when(self.pending, |d| {
                     d.child(
                         div()
-                            .text_size(px(crate::theme::size::LABEL))
+                            .text_size(px(crate::theme::size::label()))
                             .text_color(m.text_faint)
                             .pr(px(6.))
                             .child("Opening…"),
@@ -329,7 +329,7 @@ impl Render for LocationBar {
                             .max_w(relative(0.5))
                             .gap_1()
                             .pr(px(6.))
-                            .text_size(px(crate::theme::size::LABEL))
+                            .text_size(px(crate::theme::size::label()))
                             .text_color(m.danger)
                             .child(Icon::new(IconName::CircleAlert).size(px(13.)))
                             .child(div().truncate().text_ellipsis_middle().child(e)),

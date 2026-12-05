@@ -81,46 +81,6 @@ impl Range {
     }
 }
 
-#[derive(Clone, Copy, Default, Debug)]
-pub struct Stereo {
-    /// Unweighted mean-square L, R, (L+R)/2, (L-R)/2.
-    pub energy: [f64; 4],
-    pub correlation: Option<f64>,
-}
-impl Stereo {
-    /// Zero-lag normalized cross-power and unweighted energies over the
-    /// supplied observation window. The phase measurement needs no transform.
-    pub fn measure(frames: &[Frame]) -> Self {
-        if frames.is_empty() {
-            return Self::default();
-        }
-        let (mut ll, mut rr, mut cross) = (0., 0., 0.);
-        for f in frames {
-            let (l, r) = (f64::from(finite(f.left)), f64::from(finite(f.right)));
-            ll += l * l;
-            rr += r * r;
-            cross += l * r;
-        }
-        let inv = 1. / frames.len() as f64;
-        Self {
-            energy: [
-                ll * inv,
-                rr * inv,
-                ((ll + rr + 2. * cross) * 0.25 * inv).max(0.),
-                ((ll + rr - 2. * cross) * 0.25 * inv).max(0.),
-            ],
-            correlation: (ll > 0. && rr > 0.).then(|| (cross / (ll * rr).sqrt()).clamp(-1., 1.)),
-        }
-    }
-    pub fn mono_retained(self) -> Option<f64> {
-        let [_, _, mid, side] = self.energy;
-        (mid + side > 0.).then(|| mid / (mid + side))
-    }
-    pub fn opposed(self) -> bool {
-        self.correlation.is_some_and(|r| r < 0.)
-    }
-}
-
 fn finite(value: f32) -> f32 {
     if value.is_finite() { value } else { 0. }
 }
@@ -136,7 +96,6 @@ pub struct Transform {
     energy_scale: f64,
     // L, R, M, S squared peak-equivalent amplitudes.
     bins: Vec<[f64; 4]>,
-    stereo: Option<Stereo>,
 }
 
 impl Transform {
@@ -160,16 +119,11 @@ impl Transform {
             coherent: 1. / sum.powi(2),
             energy_scale: sum.powi(2) / (n as f64 * squares),
             bins: vec![[0.; 4]; n / 2 + 1],
-            stereo: None,
         }
-    }
-    pub fn stereo(&mut self, frames: &[Frame]) -> Stereo {
-        *self.stereo.get_or_insert_with(|| Stereo::measure(frames))
     }
     pub fn measure(&mut self, frames: &[Frame]) {
         let n = self.input.len();
         assert_eq!(frames.len(), n);
-        self.stereo = None;
         for ((x, w), f) in self.input.iter_mut().zip(&self.window).zip(frames) {
             *x = finite(f.left) * w;
         }

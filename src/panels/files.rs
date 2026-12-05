@@ -36,7 +36,7 @@ use std::{path::PathBuf, rc::Rc, sync::Arc};
 
 pub static TYPE: PanelType = PanelType {
     key: "dekzer.files",
-    minimum_content: size(160., 104.),
+    minimum_content: |_| size(160., 104.),
     title: "Files",
     instances: super::Instances::Single,
     home: super::Home::Leading,
@@ -468,7 +468,7 @@ impl FilesPanel {
                 .gap(px(4.))
                 .min_w_0()
                 .items_center()
-                .text_size(px(crate::theme::size::TEXT))
+                .text_size(px(crate::theme::size::text()))
                 .text_color(if selected {
                     m.text
                 } else if temporary {
@@ -479,7 +479,7 @@ impl FilesPanel {
                 .pl(px(10. + depth as f32 * INDENT))
                 .pr(px(14.))
                 // As in Library, the selected folder takes a neutral fill.
-                .rounded(px(crate::theme::size::RADIUS))
+                .rounded(px(crate::theme::size::radius()))
                 .when(selected, |d| d.bg(m.control))
                 .when(!available, |d| d.opacity(0.45))
                 .child(expander)

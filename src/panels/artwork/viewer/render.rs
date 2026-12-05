@@ -131,7 +131,7 @@ impl ArtworkViewer {
             ),
         });
         let shown = Shown::fit(
-            context.and_then(|c| c.available),
+            context.as_ref().and_then(|c| c.available),
             width,
             self.chrome,
             association.map_or(0, |(label, ..)| label.len()),
@@ -149,7 +149,11 @@ impl ArtworkViewer {
                             gpui_kit::component::tooltip::Tooltip::new(title.clone()).build(w, cx)
                         }),
                 )
-                .child(context.map_or_else(|| div().flex_1(), |c| c.space()));
+                .child(
+                    context
+                        .as_ref()
+                        .map_or_else(|| div().flex_1(), |c| c.space()),
+                );
         }
         let sections = edition
             .as_ref()
@@ -184,7 +188,11 @@ impl ArtworkViewer {
             }
         });
         if self.chrome == Chrome::Panel && !shown.title {
-            row = row.child(context.map_or_else(|| div().flex_1(), |c| c.space()));
+            row = row.child(
+                context
+                    .as_ref()
+                    .map_or_else(|| div().flex_1(), |c| c.space()),
+            );
         }
         if shown.detail {
             let detail = detail.unwrap_or_default();
@@ -193,7 +201,7 @@ impl ArtworkViewer {
             let label = detail.replace("  \u{b7}  ", ", ");
             row = row.child(
                 header::detail(detail, &m)
-                    .font_features(crate::theme::tabular())
+                    .font_features(crate::theme::number_features())
                     .id("artwork-position")
                     .role(Role::Label)
                     .aria_value(label),
@@ -225,7 +233,7 @@ impl ArtworkViewer {
             let viewer = viewer.clone();
             row = row.child(
                 header::scope_choice("artwork-zoom", label, false, &m)
-                    .font_features(crate::theme::tabular())
+                    .font_features(crate::theme::number_features())
                     .tooltip(if percent.is_some() {
                         "Fit to View (0)"
                     } else {
@@ -423,7 +431,7 @@ impl ArtworkViewer {
                         div()
                             .max_w_full()
                             .text_center()
-                            .text_size(px(size::TEXT_SMALL))
+                            .text_size(px(size::text_small()))
                             .text_color(m.text_muted)
                             .child(entry.caption.clone()),
                     )
@@ -561,7 +569,7 @@ impl ArtworkViewer {
                             div()
                                 .max_w(px(420.))
                                 .text_center()
-                                .text_size(px(size::TEXT_SMALL))
+                                .text_size(px(size::text_small()))
                                 .text_color(m.text_muted)
                                 .child(message),
                         ),
@@ -818,7 +826,7 @@ impl ArtworkViewer {
                                 .bg(m.overlay.opacity(0.72))
                                 .child(
                                     header::detail(caption.clone(), &m)
-                                        .font_features(crate::theme::tabular())
+                                        .font_features(crate::theme::number_features())
                                         .id("artwork-full-window-position")
                                         .role(Role::Label)
                                         .aria_value(caption.replace("  \u{b7}  ", ", ")),
@@ -857,7 +865,7 @@ impl Render for ArtworkViewer {
                 .flex()
                 .items_center()
                 .justify_center()
-                .text_size(px(size::TEXT_SMALL))
+                .text_size(px(size::text_small()))
                 .text_color(m.text_muted)
                 .child("Shown in full window")
                 .into_any_element()
